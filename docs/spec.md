@@ -299,7 +299,9 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   `pace:<metres>:<seconds>` or `interval:<work s>:<rest s>:<rounds>` (a lower-case name and up
   to three numbers of up to six digits), or a plan: `plan` and one to 20 steps, colons before
   each, a step a distance in metres (`d<metres>`) or a time in seconds (`t<seconds>`) and, to hold
-  a pace, `p<fastest>-<slowest>` in seconds a kilometre (three digits each, the fastest first).
+  a pace, `p<fastest>-<slowest>` in seconds a kilometre (three digits each, the fastest first) or,
+  to hold a heart rate, `h<lowest>-<highest>` in beats a minute (two or three digits each); a step
+  holds one of the two at most.
   `plan:d2000:d3000p240-299:d2000:d3000p240-299:d2000` is two kilometres easy, three at 4:00 to
   4:59, two easy, three at that pace again and two to cool down. A reader drops anything else.
   It needs no version: a host or wearable that does not know it, or cannot measure it, ignores

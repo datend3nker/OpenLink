@@ -51,7 +51,7 @@ data class OpenLinkRecordingRequest(
         private const val KEY_MODE = "mode"
         private const val KEY_GOAL = "goal"
         private val GOAL = Regex("[a-z]{1,12}(:[0-9]{1,6}){0,3}")
-        private val PLAN = Regex("plan(:[dt][0-9]{1,6}(p[0-9]{3}-[0-9]{3})?){1,20}")
+        private val PLAN = Regex("plan(:[dt][0-9]{1,6}(p[0-9]{3}-[0-9]{3}|h[0-9]{2,3}-[0-9]{2,3})?){1,20}")
         private val PACE = Regex("p([0-9]{3})-([0-9]{3})")
 
         /**
