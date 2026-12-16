@@ -15,7 +15,7 @@ data class OpenLinkPlan(val name: String, val goal: String) {
             goal.startsWith(STEPS_PREFIX) && OpenLinkRecordingRequest.isGoal(goal)
 
     companion object {
-        const val MAX_NAME_CHARS: Int = 40
+        const val MAX_NAME_CHARS: Int = 24
         private const val STEPS_PREFIX = "steps:"
     }
 }

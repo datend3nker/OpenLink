@@ -29,18 +29,18 @@ class OpenLinkPlansTest {
     }
 
     @Test
-    fun `a name is one trimmed line of 40 characters`() {
+    fun `a name is one trimmed line of 24 characters`() {
         val plans = OpenLinkPlans(
             listOf(
                 OpenLinkPlan("", goal),
                 OpenLinkPlan(" padded ", goal),
                 OpenLinkPlan("two\nlines", goal),
-                OpenLinkPlan("x".repeat(41), goal),
-                OpenLinkPlan("x".repeat(40), goal),
+                OpenLinkPlan("x".repeat(25), goal),
+                OpenLinkPlan("x".repeat(24), goal),
             ),
         )
 
-        assertThat(plans.valid().plans.map { it.name }).containsExactly("x".repeat(40))
+        assertThat(plans.valid().plans.map { it.name }).containsExactly("x".repeat(24))
     }
 
     @Test

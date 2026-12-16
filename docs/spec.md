@@ -504,7 +504,7 @@ the client and a plan the wearable holds are one format.
   client sends again when its plans change. The library holds what the host has not taken yet
   and sends it when the capability is granted.
 - **Little, and checked on both sides.** At most `OpenLinkPlans.MAX_PLANS` (8) plans; a name is
-  one line of 1 to 40 characters without control characters, trimmed; two plans do not share a
+  one line of 1 to 24 characters without control characters, trimmed; two plans do not share a
   name; the goal has the shape of a plan of steps. Anything else is dropped by `valid()` before
   the app sees it, with a count in the log, never a name.
 - **A choice, not a reading.** A plan is what the person decided to run, never a measurement.
