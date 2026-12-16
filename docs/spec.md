@@ -497,9 +497,11 @@ report a doctor reads, gets it here.
 ### Plans (version 6)
 
 The workout plans a person made in the client, handed to the host so a wearable can run one with
-no phone near. A plan is a name the person chose and a goal: the goal id of a plan of steps
+no phone near. A plan is a name the person chose, a goal: the goal id of a plan of steps
 (`steps:d2000:d3000p240-299:d2000`, see Recording's goal), so a plan that starts a workout from
-the client and a plan the wearable holds are one format.
+the client and a plan the wearable holds are one format, and the workout type it is for
+(`exerciseType`, a Health Connect `EXERCISE_TYPE_*` value, or -1 for every type), so a wearable
+offers it only where that type is recorded.
 
 - **Client to host, all of them.** `setPlans` carries every plan the client shares; the list
   replaces what the client said before, and an empty one removes them. No answer goes back: the

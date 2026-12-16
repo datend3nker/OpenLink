@@ -15,6 +15,20 @@ class OpenLinkPlansTest {
     }
 
     @Test
+    fun `a plan holds the workout type it is for, or any`() {
+        val plans = OpenLinkPlans(
+            listOf(
+                OpenLinkPlan("Any", goal),
+                OpenLinkPlan("Run", goal, exerciseType = 56),
+                OpenLinkPlan("Nonsense", goal, exerciseType = -2),
+            ),
+        )
+
+        assertThat(plans.valid().plans.map { it.name to it.exerciseType })
+            .containsExactly("Any" to OpenLinkPlan.ANY_TYPE, "Run" to 56)
+    }
+
+    @Test
     fun `only a plan of steps is a plan`() {
         val plans = OpenLinkPlans(
             listOf(
