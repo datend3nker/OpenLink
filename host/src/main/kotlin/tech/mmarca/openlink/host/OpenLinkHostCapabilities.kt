@@ -7,6 +7,7 @@ import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRunDynamics
+import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 
 /**
@@ -99,4 +100,11 @@ interface OpenLinkHostCapabilities {
      * A host that keeps none leaves it empty.
      */
     fun ecgRecordings(sinceMillis: Long): List<OpenLinkEcgRecording> = emptyList()
+
+    // plans, version 6. A host that keeps none leaves it as it is.
+    /**
+     * Every plan the caller shares, already checked ([OpenLinkPlans.valid]); empty when it shares
+     * none. They replace what the caller shared before. No answer goes back.
+     */
+    fun setPlans(caller: OpenLinkCaller, plans: OpenLinkPlans) = Unit
 }

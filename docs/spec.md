@@ -146,6 +146,7 @@ The consent screen names each capability in plain words:
 | `elevation` | "Give OpenWatch a copy of its elevation tiles, to correct the altitude a watch recorded" |
 | `dynamics` | "Read each run's cadence, ground contact, impact and arm swing from your watch's motion sensors" |
 | `ecg` | "Read the ECGs you recorded on your watch, with their traces" |
+| `plans` | "Give OpenWatch your running plans, to run on your watch without your phone" |
 
 ### What the host shows
 
@@ -186,6 +187,8 @@ interface IOpenLinkHost {
     List<OpenLinkRunDynamics> getRunDynamics(long sinceMillis);
     // ecg, version 5 (appended last)
     List<OpenLinkEcgRecording> getEcgRecordings(long sinceMillis);
+    // plans, version 6 (appended last)
+    oneway void setPlans(in OpenLinkPlans plans);
 }
 
 oneway interface IOpenLinkListener {
@@ -232,7 +235,8 @@ so an old client never crashes against a stricter host.
 
 ### Versioning
 
-`protocolVersion` is an integer, 5 in this version. Version 5 adds the `ecg` capability and
+`protocolVersion` is an integer, 6 in this version. Version 6 adds the `plans` capability and
+`setPlans` (see Plans below). Version 5 adds the `ecg` capability and
 `getEcgRecordings` (see ECG below). Version 4 adds the `elevation` capability,
 `setElevationTiles` and `onElevationTilesChanged` (see Elevation tiles below), and the `dynamics`
 capability and `getRunDynamics` (see Run dynamics below); a side that
@@ -487,6 +491,26 @@ report a doctor reads, gets it here.
   99.9th percentile at 1.5 mV). Its shape and timing are the recording's; its height is
   relative, from one recording to the next too. A client draws it on paper for the shape and the
   rhythm and reads no amplitude off it.
+
+### Plans (version 6)
+
+The workout plans a person made in the client, handed to the host so a wearable can run one with
+no phone near. A plan is a name the person chose and a goal: the goal id of a plan of steps
+(`steps:d2000:d3000p240-299:d2000`, see Recording's goal), so a plan that starts a workout from
+the client and a plan the wearable holds are one format.
+
+- **Client to host, all of them.** `setPlans` carries every plan the client shares; the list
+  replaces what the client said before, and an empty one removes them. No answer goes back: the
+  client sends again when its plans change. The library holds what the host has not taken yet
+  and sends it when the capability is granted.
+- **Little, and checked on both sides.** At most `OpenLinkPlans.MAX_PLANS` (8) plans; a name is
+  one line of 1 to 40 characters without control characters, trimmed; two plans do not share a
+  name; the goal has the shape of a plan of steps. Anything else is dropped by `valid()` before
+  the app sees it, with a count in the log, never a name.
+- **A choice, not a reading.** A plan is what the person decided to run, never a measurement.
+  What a host does with it is its own: OpenWatch passes it to the watches that can run it.
+- **Its own consent.** `plans` is granted only to a client that negotiated version 6, and the
+  person grants it apart from every other capability.
 
 ### Delegated recording (version 2)
 

@@ -33,6 +33,7 @@ import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
+import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkSigners
 import tech.mmarca.openlink.OpenLinkState
@@ -185,6 +186,7 @@ class OpenLinkClient(
 
     fun setProfile(profile: OpenLinkProfile) = call { core.setProfile(profile) }
     fun setSettings(settings: OpenLinkSettings) = call { core.setSettings(settings) }
+    fun setPlans(plans: OpenLinkPlans) = call { core.setPlans(plans) }
 
     /**
      * Shares the app's elevation tiles with the host: every tile it holds, and how to open one

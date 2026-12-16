@@ -11,6 +11,7 @@ import tech.mmarca.openlink.OpenLinkSettings;
 import tech.mmarca.openlink.OpenLinkElevationTiles;
 import tech.mmarca.openlink.OpenLinkRunDynamics;
 import tech.mmarca.openlink.OpenLinkEcgRecording;
+import tech.mmarca.openlink.OpenLinkPlans;
 
 /**
  * The host's side of the channel. The caller's identity comes from the binder, never from
@@ -66,4 +67,7 @@ interface IOpenLinkHost {
     // ecg, version 5 (appended last). The ECGs recorded after sinceMillis, oldest first, a page
     // of at most OpenLinkEcgRecording.MAX_SAMPLES_PER_ANSWER samples; empty at the end.
     List<OpenLinkEcgRecording> getEcgRecordings(long sinceMillis);
+    // plans, version 6 (appended last). Every plan the caller shares; they replace what it shared
+    // before, and an empty list removes them.
+    oneway void setPlans(in OpenLinkPlans plans);
 }
