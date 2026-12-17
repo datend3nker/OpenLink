@@ -6,7 +6,7 @@ import android.os.Parcelable
 
 /**
  * One workout plan the user made in the client: a [name] they chose and its [goal], the goal
- * id of a plan of steps (`steps:d2000:d3000p240-299:d2000`, see [OpenLinkRecordingRequest.goal]), for
+ * id of a plan of steps (`plan:d2000:d3000p240-299:d2000`, see [OpenLinkRecordingRequest.goal]), for
  * the workout type [exerciseType] (a Health Connect `EXERCISE_TYPE_*` value) or [ANY_TYPE], which
  * a wearable offers for every type.
  */
@@ -14,12 +14,12 @@ data class OpenLinkPlan(val name: String, val goal: String, val exerciseType: In
     /** Whether the name is a short line of text and the goal is a plan of steps. */
     val isValid: Boolean
         get() = name == name.trim() && name.length in 1..MAX_NAME_CHARS && name.none { it.isISOControl() } &&
-            goal.startsWith(STEPS_PREFIX) && OpenLinkRecordingRequest.isGoal(goal) && exerciseType >= ANY_TYPE
+            goal.startsWith(PLAN_PREFIX) && OpenLinkRecordingRequest.isGoal(goal) && exerciseType >= ANY_TYPE
 
     companion object {
         const val ANY_TYPE: Int = -1
         const val MAX_NAME_CHARS: Int = 24
-        private const val STEPS_PREFIX = "steps:"
+        private const val PLAN_PREFIX = "plan:"
     }
 }
 

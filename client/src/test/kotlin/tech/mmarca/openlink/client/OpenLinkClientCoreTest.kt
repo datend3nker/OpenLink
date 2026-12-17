@@ -989,7 +989,7 @@ class OpenLinkClientCoreTest {
 
     @Test
     fun `plans wait for the grant and the latest list is sent once`() {
-        val plan = { name: String -> OpenLinkPlan(name, "steps:d2000:d3000p240-299") }
+        val plan = { name: String -> OpenLinkPlan(name, "plan:d2000:d3000p240-299") }
         val noPlans = trusted.copy(grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_PLANS)
         val host = FakeHost(noPlans)
         core.onConnected(host, NoListener)

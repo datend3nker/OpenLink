@@ -5,7 +5,7 @@ import org.junit.Test
 
 class OpenLinkPlansTest {
 
-    private val goal = "steps:d2000:d3000p240-299:d2000"
+    private val goal = "plan:d2000:d3000p240-299:d2000"
 
     @Test
     fun `a named plan of steps crosses`() {
@@ -34,7 +34,7 @@ class OpenLinkPlansTest {
             listOf(
                 OpenLinkPlan("Flat", "time:1800"),
                 OpenLinkPlan("Pace", "pace:10000:3300"),
-                OpenLinkPlan("Broken", "steps:x2000"),
+                OpenLinkPlan("Broken", "plan:x2000"),
                 OpenLinkPlan("Good", goal),
             ),
         )
@@ -59,7 +59,7 @@ class OpenLinkPlansTest {
 
     @Test
     fun `a second plan under a name is dropped and the list stops at eight`() {
-        val same = OpenLinkPlans(listOf(OpenLinkPlan("A", goal), OpenLinkPlan("A", "steps:d1000")))
+        val same = OpenLinkPlans(listOf(OpenLinkPlan("A", goal), OpenLinkPlan("A", "plan:d1000")))
         val many = OpenLinkPlans((1..12).map { OpenLinkPlan("Plan $it", goal) })
 
         assertThat(same.valid().plans.map { it.goal }).containsExactly(goal)
