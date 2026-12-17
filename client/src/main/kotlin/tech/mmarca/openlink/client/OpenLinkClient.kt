@@ -87,7 +87,8 @@ class OpenLinkClient(
     val hostElevationTiles: StateFlow<List<OpenLinkElevationTile>?> = core.hostElevationTiles
 
     private val listener = object : IOpenLinkListener.Stub() {
-        override fun onStateChanged(state: OpenLinkState?) = post { core.events.onStateChanged(state ?: return@post) }
+        // A new state reads the host (its devices, profile, settings) and sends what was held back: a throw means the host is gone.
+        override fun onStateChanged(state: OpenLinkState?) = call { core.events.onStateChanged(state ?: return@call) }
         override fun onProfileChanged(profile: OpenLinkProfile?) = post { core.events.onProfileChanged(profile ?: return@post) }
         override fun onDevicesChanged(devices: MutableList<OpenLinkDevice>?) = post { core.events.onDevicesChanged(devices.orEmpty()) }
         override fun onRecordingStateChanged(state: OpenLinkRecordingState?) = post { core.events.onRecordingStateChanged(state ?: return@post) }
