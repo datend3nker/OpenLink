@@ -25,6 +25,7 @@ import tech.mmarca.openlink.OpenLinkRecordingPhase
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
+import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkSigners
 import tech.mmarca.openlink.OpenLinkState
@@ -132,6 +133,9 @@ class OpenLinkClientCore(
     private var host: IOpenLinkHost? = null
     private var pendingProfile: OpenLinkProfile? = null
 
+    /** The plans the app shares that the host has not taken yet; the latest wins. */
+    private var pendingPlans: OpenLinkPlans? = null
+
     /** Settings the app changed that the host has not taken yet; the newer per key wins. */
     private var pendingSettings = OpenLinkSettings.EMPTY
 
@@ -238,6 +242,19 @@ class OpenLinkClientCore(
     fun setProfile(profile: OpenLinkProfile) {
         pendingProfile = profile
         flushProfile()
+    }
+
+    /**
+     * Shares the app's workout plans with the host (version 6, capability plans): [plans] is every
+     * plan the app shares and replaces what it said before; empty removes them. Sent now if
+     * allowed, else when the host next allows it. What does not fit is dropped here.
+     */
+    fun setPlans(plans: OpenLinkPlans) {
+        val valid = plans.valid()
+        val dropped = plans.plans.size - valid.plans.size
+        if (dropped > 0) log("dropped $dropped plans")
+        pendingPlans = valid
+        flushPlans()
     }
 
     /**
@@ -411,6 +428,7 @@ class OpenLinkClientCore(
         }
         // The host grants settings only to a pair that speaks version 3. The host's settings are read when
         // the grant is newly there; after that its publishes keep them current.
+        if (state.has(OpenLink.CAPABILITY_PLANS)) flushPlans()
         if (state.has(OpenLink.CAPABILITY_SETTINGS)) {
             if (before?.has(OpenLink.CAPABILITY_SETTINGS) != true) _hostSettings.value = host.settings?.checked() ?: OpenLinkSettings.EMPTY
             flushSettings()
@@ -497,6 +515,13 @@ class OpenLinkClientCore(
         host?.setProfile(profile) ?: return
         pendingProfile = null
         _profileExchangedAtMillis.value = clock()
+    }
+
+    private fun flushPlans() {
+        val plans = pendingPlans ?: return
+        if (!granted(OpenLink.CAPABILITY_PLANS)) return
+        host?.setPlans(plans) ?: return
+        pendingPlans = null
     }
 
     private fun flushSettings() {

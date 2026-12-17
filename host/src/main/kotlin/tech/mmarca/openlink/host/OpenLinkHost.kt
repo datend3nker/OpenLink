@@ -27,6 +27,7 @@ import tech.mmarca.openlink.OpenLinkRecordingPhase
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
+import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkState
 import tech.mmarca.openlink.OpenLinkTrust
@@ -230,6 +231,15 @@ class OpenLinkHost(
             }
             // A caller without the capability handed over files nobody will read.
             if (!taken) received.closeDescriptors()
+        }
+
+        override fun setPlans(plans: OpenLinkPlans?) = gated(OpenLink.CAPABILITY_PLANS) { caller ->
+            val received = plans ?: OpenLinkPlans.EMPTY
+            val valid = received.valid()
+            val dropped = received.plans.size - valid.plans.size
+            if (dropped > 0) Log.i(TAG, "dropped $dropped plans")
+            runCatching { capabilities.setPlans(caller, valid) }
+                .onFailure { Log.i(TAG, "the host app refused plans: ${it.javaClass.simpleName}") }
         }
 
         override fun getRunDynamics(sinceMillis: Long): List<OpenLinkRunDynamics> =

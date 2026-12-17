@@ -32,6 +32,8 @@ import tech.mmarca.openlink.OpenLinkSampleType
 import tech.mmarca.openlink.OpenLinkSigners
 import tech.mmarca.openlink.OpenLinkSetting
 import tech.mmarca.openlink.OpenLinkSettingKeys
+import tech.mmarca.openlink.OpenLinkPlan
+import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkState
 import tech.mmarca.openlink.OpenLinkTrust
@@ -73,6 +75,8 @@ class OpenLinkClientCoreTest {
             sentTiles += tiles!!.withoutDescriptors().tiles
             sentFiles += tiles.tiles.filter { it.descriptor != null }.map { it.withoutDescriptor() }
         }
+        val sentPlans = mutableListOf<OpenLinkPlans>()
+        override fun setPlans(plans: OpenLinkPlans?) { sentPlans += plans!! }
         var runs = emptyList<OpenLinkRunDynamics>()
         override fun getRunDynamics(sinceMillis: Long): MutableList<OpenLinkRunDynamics> {
             calls += "dynamics:$sinceMillis"
@@ -981,5 +985,23 @@ class OpenLinkClientCoreTest {
         runCatching { core.events.onElevationTilesChanged(OpenLinkElevationTiles.EMPTY) }
 
         assertThat(opened.single().closed).isTrue()
+    }
+
+    @Test
+    fun `plans wait for the grant and the latest list is sent once`() {
+        val plan = { name: String -> OpenLinkPlan(name, "plan:d2000:d3000p240-299") }
+        val noPlans = trusted.copy(grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_PLANS)
+        val host = FakeHost(noPlans)
+        core.onConnected(host, NoListener)
+
+        core.setPlans(OpenLinkPlans(listOf(plan("Old"))))
+        core.setPlans(OpenLinkPlans(listOf(plan("New"), OpenLinkPlan("Bad", "time:60"))))
+        assertThat(host.sentPlans).isEmpty()
+
+        core.events.onStateChanged(trusted)
+
+        assertThat(host.sentPlans.map { p -> p.plans.map { it.name } }).containsExactly(listOf("New"))
+        core.events.onStateChanged(trusted.copy(protocolVersion = 6))
+        assertThat(host.sentPlans).hasSize(1)
     }
 }
