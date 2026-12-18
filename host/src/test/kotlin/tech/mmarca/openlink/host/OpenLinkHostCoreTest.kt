@@ -133,6 +133,16 @@ class OpenLinkHostCoreTest {
         val v5 = core.hello(vitals, OpenLinkHello(protocolVersion = 5, requestedCapabilities = all.requestedCapabilities))
         assertThat(v5.capabilities).contains(OpenLink.CAPABILITY_ECG)
         assertThat(core.allows(vitals, OpenLink.CAPABILITY_ECG)).isTrue()
+        assertThat(v5.capabilities).doesNotContain(OpenLink.CAPABILITY_OBSERVATIONS)
+        assertThat(core.allows(vitals, OpenLink.CAPABILITY_OBSERVATIONS)).isFalse()
+
+        val v6 = core.hello(vitals, OpenLinkHello(protocolVersion = 6, requestedCapabilities = all.requestedCapabilities))
+        assertThat(v6.capabilities).doesNotContain(OpenLink.CAPABILITY_OBSERVATIONS)
+        assertThat(core.allows(vitals, OpenLink.CAPABILITY_OBSERVATIONS)).isFalse()
+
+        val v7 = core.hello(vitals, OpenLinkHello(protocolVersion = 7, requestedCapabilities = all.requestedCapabilities))
+        assertThat(v7.capabilities).contains(OpenLink.CAPABILITY_OBSERVATIONS)
+        assertThat(core.allows(vitals, OpenLink.CAPABILITY_OBSERVATIONS)).isTrue()
     }
 
     @Test

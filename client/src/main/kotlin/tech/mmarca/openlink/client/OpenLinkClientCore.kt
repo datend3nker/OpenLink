@@ -19,6 +19,8 @@ import tech.mmarca.openlink.OpenLinkElevationTiles
 import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
+import tech.mmarca.openlink.OpenLinkObservation
+import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
@@ -321,6 +323,31 @@ class OpenLinkClientCore(
             if (page.isEmpty()) return recordings
             recordings += page
             since = page.maxOf { it.startMillis }
+        }
+    }
+
+    /** The keys the host offers (version 6); empty without the grant or a host. A throw means the host is gone. */
+    fun observationKeys(): List<OpenLinkObservationKey> {
+        if (!granted(OpenLink.CAPABILITY_OBSERVATIONS)) return emptyList()
+        return host?.getObservationKeys().orEmpty()
+    }
+
+    /**
+     * The observations of [key] (every key when null) after [sinceMillis] (version 7), oldest
+     * first, read page by page until an empty one; empty without the grant or a host. The caller
+     * keeps the newest `atMillis` it got as its cursor. A throw means the host is gone.
+     */
+    fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> {
+        if (!granted(OpenLink.CAPABILITY_OBSERVATIONS)) return emptyList()
+        val host = host ?: return emptyList()
+        val observations = mutableListOf<OpenLinkObservation>()
+        var since = sinceMillis
+        while (true) {
+            // Each page moves the time forward, so a host that answers the same observations again ends the reading.
+            val page = host.getObservations(key, since).orEmpty().filter { it.atMillis > since }
+            if (page.isEmpty()) return observations
+            observations += page
+            since = page.maxOf { it.atMillis }
         }
     }
 

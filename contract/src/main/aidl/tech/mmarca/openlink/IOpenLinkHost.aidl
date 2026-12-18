@@ -12,6 +12,8 @@ import tech.mmarca.openlink.OpenLinkElevationTiles;
 import tech.mmarca.openlink.OpenLinkRunDynamics;
 import tech.mmarca.openlink.OpenLinkEcgRecording;
 import tech.mmarca.openlink.OpenLinkPlans;
+import tech.mmarca.openlink.OpenLinkObservation;
+import tech.mmarca.openlink.OpenLinkObservationKey;
 
 /**
  * The host's side of the channel. The caller's identity comes from the binder, never from
@@ -70,4 +72,9 @@ interface IOpenLinkHost {
     // plans, version 6 (appended last). Every plan the caller shares; they replace what it shared
     // before, and an empty list removes them.
     oneway void setPlans(in OpenLinkPlans plans);
+    // observations, version 7 (appended last). The keys the host offers, at most
+    // OpenLinkObservation.MAX_KEYS; and the observations of one key (all keys when null) after
+    // sinceMillis, oldest first, a page of at most OpenLinkObservation.MAX_PER_ANSWER; empty at the end.
+    List<OpenLinkObservationKey> getObservationKeys();
+    List<OpenLinkObservation> getObservations(String key, long sinceMillis);
 }

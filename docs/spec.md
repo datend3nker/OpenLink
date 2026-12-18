@@ -1,10 +1,10 @@
 # OpenLink: the control channel between OpenVitals and OpenWatch
 
-Version 5, draft. Health data travels through Health Connect. OpenLink carries what Health
+Version 7, draft. Health data travels through Health Connect. OpenLink carries what Health
 Connect cannot: a body profile, the user's goals and limits, the state of paired devices, a
 request to start or stop a recording on a wearable, the live samples a recording needs
 while it runs, the elevation tiles one app holds that the other corrects altitudes with, a
-run's dynamics, and the ECGs a watch recorded. It is an
+run's dynamics, the ECGs a watch recorded, and the timestamped values a host collects. It is an
 Android IPC contract: a bound service with an AIDL interface, a trust store on the host, and
 a consent screen. No network, no account, no server.
 
@@ -95,7 +95,7 @@ The host keeps, per client package, a record:
 | `packageName` | the client |
 | `signerSha256` | the signing certificate the trust was given to |
 | `state` | `PENDING`, `TRUSTED`, `BLOCKED` |
-| `capabilities` | the granted subset of `profile`, `devices`, `recording`, `live`, `settings`, `elevation` |
+| `capabilities` | the granted subset of `profile`, `devices`, `recording`, `live`, `settings`, `elevation`, `dynamics`, `ecg`, `observations` |
 | `updatedAt` | when the trust last changed |
 | `lastSeenAt` | when the client last said hello or went away |
 | `profileReceivedAt` | when the host last took a body profile from it |
@@ -147,6 +147,7 @@ The consent screen names each capability in plain words:
 | `dynamics` | "Read each run's cadence, ground contact, impact and arm swing from your watch's motion sensors" |
 | `ecg` | "Read the ECGs you recorded on your watch, with their traces" |
 | `plans` | "Give OpenWatch your running plans, to run on your watch without your phone" |
+| `observations` | "Read what your watch and OpenWatch noted, such as your morning sleep rating" |
 
 ### What the host shows
 
@@ -189,6 +190,9 @@ interface IOpenLinkHost {
     List<OpenLinkEcgRecording> getEcgRecordings(long sinceMillis);
     // plans, version 6 (appended last)
     oneway void setPlans(in OpenLinkPlans plans);
+    // observations, version 7 (appended last)
+    List<OpenLinkObservationKey> getObservationKeys();
+    List<OpenLinkObservation> getObservations(String key, long sinceMillis);   // key null: all keys
 }
 
 oneway interface IOpenLinkListener {
@@ -235,7 +239,8 @@ so an old client never crashes against a stricter host.
 
 ### Versioning
 
-`protocolVersion` is an integer, 6 in this version. Version 6 adds the `plans` capability and
+`protocolVersion` is an integer, 7 in this version. Version 7 adds the `observations` capability,
+`getObservationKeys` and `getObservations` (see Observations below). Version 6 adds the `plans` capability and
 `setPlans` (see Plans below). Version 5 adds the `ecg` capability and
 `getEcgRecordings` (see ECG below). Version 4 adds the `elevation` capability,
 `setElevationTiles` and `onElevationTilesChanged` (see Elevation tiles below), and the `dynamics`
@@ -266,6 +271,9 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   asymmetries may be unknown, NaN in their column; a missing column reads as unknown, or as zero
   for a figure every minute has. At most
   `OpenLinkRunDynamics.MAX_MINUTES` (a day) per run; see Run dynamics.
+- `OpenLinkObservation` (version 7): `key`, `atMillis`, `value` (a double), `durationMillis`
+  (0 for a point) and `deviceId`; and `OpenLinkObservationKey`: `key` and a free-text `unit`.
+  See Observations.
 - `OpenLinkEcgRecording` (version 5): `startMillis`, `deviceId`, `sampleRateHz`, the trace as
   `microvolts` (16-bit integers, its height relative, not calibrated; `Short.MIN_VALUE` for a
   sample not got, at most `OpenLinkEcgRecording.MAX_SAMPLES`), `bpm` (nullable) and `rhythm`
@@ -515,6 +523,36 @@ offers it only where that type is recorded.
   What a host does with it is its own: OpenWatch passes it to the watches that can run it.
 - **Its own consent.** `plans` is granted only to a client that negotiated version 6, and the
   person grants it apart from every other capability.
+### Observations (version 7)
+
+What a host collects that has no capability of its own: a morning sleep rating, a flag that an
+alarm was set, later windows of stress. The host collects, the client computes. One
+capability, `observations`, carries every kind, so a new kind is no new method, no new version
+and no new consent.
+
+- **A key is the kind.** An observation is `key`, `atMillis`, `value`, `durationMillis` and
+  `deviceId`. A key is namespaced, lower case, dots between the parts (`sleep.rating`,
+  `sleep.alarm_set`). A flag is 0 or 1. `getObservationKeys()` lists the keys the host offers
+  now, each with a free-text `unit` (`rating 1-5`, `flag`), at most `OpenLinkObservation.MAX_KEYS`.
+  A host starts offering a key by listing it; a client reads the list when it needs it and
+  ignores a key it does not know. The contract holds no registry of keys: the names and
+  their meaning are agreed between the apps, in their own documents.
+- **Read with a cursor, not pushed.** `getObservations(key, sinceMillis)` answers with the
+  observations of `key` (null: every key the host offers) that happened after `sinceMillis`,
+  oldest first, at most `OpenLinkObservation.MAX_PER_ANSWER`, and always every one at the time of
+  the last one in. A client keeps the newest `atMillis` it got and asks again from it until the
+  answer is empty; the client library does that. A key the host does not offer answers empty.
+  The host answers from a bounded store in memory, at once, on the binder thread; it drops the
+  oldest when it is full, so a client that reads rarely may miss the oldest. No write is announced:
+  there is no listener call, as for `dynamics` and `ecg`.
+- **One consent for all keys.** `observations` is granted only to a client that negotiated
+  version 7, and like any capability to a first-party client when it first asks and to any
+  other only when the person grants it. There is no consent per key: what a host puts
+  behind a key is the host's decision, and the person sees the capability's text.
+  A host that would keep something from a client does not list its key.
+- **Older sides.** A client of version 6 or older does not know the capability; a host of version
+  6 or older never grants it, so a version 7 client talking to it sees the capability absent and
+  its two methods answer empty without a call. A key a client does not know is skipped.
 
 ### Delegated recording (version 2)
 
