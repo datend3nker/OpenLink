@@ -21,6 +21,8 @@ import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkIntegration
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
+import tech.mmarca.openlink.OpenLinkObservation
+import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
@@ -87,6 +89,13 @@ class OpenLinkClientCoreTest {
             calls += "ecg:$sinceMillis"
             return OpenLinkEcgRecording.page(ecgs, sinceMillis).toMutableList()
         }
+        var offeredKeys = emptyList<OpenLinkObservationKey>()
+        var observations = emptyList<OpenLinkObservation>()
+        override fun getObservationKeys(): MutableList<OpenLinkObservationKey> = offeredKeys.toMutableList()
+        override fun getObservations(key: String?, sinceMillis: Long): MutableList<OpenLinkObservation> {
+            calls += "observations:$key:$sinceMillis"
+            return OpenLinkObservation.page(observations, key, sinceMillis).toMutableList()
+        }
         override fun asBinder(): IBinder? = null
     }
 
@@ -143,6 +152,32 @@ class OpenLinkClientCoreTest {
 
         assertThat(core.runDynamics(0)).isEmpty()
         assertThat(host.calls.none { it.startsWith("dynamics") }).isTrue()
+    }
+
+    @Test
+    fun `observations are read by key page by page, and not at all without the grant`() {
+        val rows = (1..1_200L).map { OpenLinkObservation("sleep.rating", it * 1_000, 3.0) } +
+            OpenLinkObservation("sleep.alarm_set", 5_000, 1.0)
+        val host = FakeHost(trusted).apply {
+            observations = rows
+            offeredKeys = listOf(OpenLinkObservationKey("sleep.rating", "rating 1-5"), OpenLinkObservationKey("sleep.alarm_set", "flag"))
+        }
+        core.onConnected(host, NoListener)
+
+        assertThat(core.observationKeys().map { it.key }).containsExactly("sleep.rating", "sleep.alarm_set")
+        assertThat(core.observations("sleep.rating", sinceMillis = 100_000).map { it.atMillis }).isEqualTo((101..1_200L).map { it * 1_000 })
+        assertThat(host.calls.filter { it.startsWith("observations") })
+            .containsExactly("observations:sleep.rating:100000", "observations:sleep.rating:600000", "observations:sleep.rating:1100000", "observations:sleep.rating:1200000")
+            .inOrder()
+        assertThat(core.observations(null, sinceMillis = 4_000).map { it.key }.take(3))
+            .containsExactly("sleep.rating", "sleep.alarm_set", "sleep.rating").inOrder()
+
+        val v5 = FakeHost(trusted.copy(protocolVersion = 6, grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_OBSERVATIONS))
+            .apply { observations = rows; offeredKeys = listOf(OpenLinkObservationKey("sleep.rating")) }
+        core.onConnected(v5, NoListener)
+        assertThat(core.observationKeys()).isEmpty()
+        assertThat(core.observations(null, 0)).isEmpty()
+        assertThat(v5.calls.none { it.startsWith("observations") }).isTrue()
     }
 
     @Test

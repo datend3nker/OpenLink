@@ -21,6 +21,8 @@ import tech.mmarca.openlink.OpenLinkElevationTiles
 import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
+import tech.mmarca.openlink.OpenLinkObservation
+import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
@@ -251,7 +253,27 @@ class OpenLinkHost(
             gatedValue(OpenLink.CAPABILITY_ECG, emptyList()) {
                 OpenLinkEcgRecording.page(capabilities.ecgRecordings(sinceMillis), sinceMillis)
             }
+
+        override fun getObservationKeys(): List<OpenLinkObservationKey> =
+            gatedValue(OpenLink.CAPABILITY_OBSERVATIONS, emptyList()) { offeredObservationKeys() }
+
+        override fun getObservations(key: String?, sinceMillis: Long): List<OpenLinkObservation> =
+            gatedValue(OpenLink.CAPABILITY_OBSERVATIONS, emptyList()) {
+                val offered = offeredObservationKeys().mapTo(hashSetOf()) { it.key }
+                if (key != null && key !in offered) {
+                    emptyList()
+                } else {
+                    OpenLinkObservation.page(
+                        capabilities.observations(key, sinceMillis).filter { it.key in offered },
+                        key,
+                        sinceMillis,
+                    )
+                }
+            }
     }
+
+    private fun offeredObservationKeys(): List<OpenLinkObservationKey> =
+        capabilities.observationKeys().filter { it.key.isNotEmpty() }.distinctBy { it.key }.take(OpenLinkObservation.MAX_KEYS)
 
     // --- events the host app publishes
 

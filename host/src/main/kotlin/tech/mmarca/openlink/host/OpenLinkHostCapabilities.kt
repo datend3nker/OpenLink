@@ -4,6 +4,8 @@ import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTiles
 import tech.mmarca.openlink.OpenLinkLiveSubscription
+import tech.mmarca.openlink.OpenLinkObservation
+import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRunDynamics
@@ -107,4 +109,17 @@ interface OpenLinkHostCapabilities {
      * none. They replace what the caller shared before. No answer goes back.
      */
     fun setPlans(caller: OpenLinkCaller, plans: OpenLinkPlans) = Unit
+    // observations, version 7
+    /**
+     * The keys the host offers. A key is offered by being here: a new kind of observation is a
+     * new entry, no change of the library. The library answers at most [OpenLinkObservation.MAX_KEYS].
+     */
+    fun observationKeys(): List<OpenLinkObservationKey> = emptyList()
+
+    /**
+     * The observations the host holds that happened after [sinceMillis], of [key] (every key when
+     * null), in any order. It answers from a bounded store in memory, at once; the library
+     * drops what the host does not offer, sorts and answers a page ([OpenLinkObservation.page]).
+     */
+    fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> = emptyList()
 }

@@ -29,6 +29,8 @@ import tech.mmarca.openlink.OpenLinkElevationTile
 import tech.mmarca.openlink.OpenLinkElevationTiles
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
+import tech.mmarca.openlink.OpenLinkObservation
+import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRecordingState
@@ -223,6 +225,29 @@ class OpenLinkClient(
      */
     suspend fun ecgRecordings(sinceMillis: Long): List<OpenLinkEcgRecording> = withContext(serial) {
         runCatching { core.ecgRecordings(sinceMillis) }.getOrElse {
+            Log.w(TAG, "host call failed", it)
+            if (bound) lost()
+            emptyList()
+        }
+    }
+
+    /** The keys of observation the host offers (version 7); empty without the grant, a host, or when the call failed. */
+    suspend fun observationKeys(): List<OpenLinkObservationKey> = withContext(serial) {
+        runCatching { core.observationKeys() }.getOrElse {
+            Log.w(TAG, "host call failed", it)
+            if (bound) lost()
+            emptyList()
+        }
+    }
+
+    /**
+     * The observations of [key] (every key when null) after [sinceMillis] (version 7), oldest
+     * first; empty without the grant, a host, or when the call failed. Keep the newest `atMillis`
+     * as the next cursor. No write is announced: read them when they are needed, as when a
+     * sleep is scored.
+     */
+    suspend fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> = withContext(serial) {
+        runCatching { core.observations(key, sinceMillis) }.getOrElse {
             Log.w(TAG, "host call failed", it)
             if (bound) lost()
             emptyList()
