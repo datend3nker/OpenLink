@@ -1,6 +1,6 @@
 # OpenLink: the control channel between OpenVitals and OpenWatch
 
-Version 7, draft. Health data travels through Health Connect. OpenLink carries what Health
+Version 8, draft. Health data travels through Health Connect. OpenLink carries what Health
 Connect cannot: a body profile, the user's goals and limits, the state of paired devices, a
 request to start or stop a recording on a wearable, the live samples a recording needs
 while it runs, the elevation tiles one app holds that the other corrects altitudes with, a
@@ -193,6 +193,8 @@ interface IOpenLinkHost {
     // observations, version 7 (appended last)
     List<OpenLinkObservationKey> getObservationKeys();
     List<OpenLinkObservation> getObservations(String key, long sinceMillis);   // key null: all keys
+    // recording, version 8 (appended last)
+    oneway void lapRecording(String sessionId);
 }
 
 oneway interface IOpenLinkListener {
@@ -207,6 +209,8 @@ oneway interface IOpenLinkListener {
     void onSettingsChanged(in OpenLinkSettings settings);              // capability settings
     // version 4 (appended last), sent only to a client that negotiated version 4
     void onElevationTilesChanged(in OpenLinkElevationTiles tiles);     // capability elevation
+    // version 8 (appended last), sent only to the client that owns the session and negotiated version 8
+    void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);   // capability recording
 }
 ```
 
@@ -237,9 +241,35 @@ Every call under a capability the caller lacks is a no-op that logs a count; syn
 return an empty result. The host never throws across the binder for a permission question,
 so an old client never crashes against a stricter host.
 
+### Live figures of a recorded workout
+
+From version 8 a host whose device offers the recording feature `LIVE_METRICS` may push the live
+figures of a `RECORD` workout with `onRecordingMetrics(sessionId, metrics)`, a few a minute while it
+runs. `OpenLinkLiveMetrics` carries `elapsedSeconds` (a pause not counted), `heartRateBpm`, `zone`
+(1 to 5), `distanceMeters`, `speedDmPerSecond` (decimetres a second), `altitudeMeters`, `stepIndex`
+and `stepRemainingSeconds` (the step of the plan, 0 first), `lapCount` and `atMillis` (the phone's
+clock). Every figure but `atMillis` is nullable: null is a figure the device does not have, never
+zero. A reader drops a figure out of range (it does not clamp it) and a message with no figure.
+
+- The host sends them only to the client that owns the recording session, trusted with the
+  `recording` capability and speaking version 8. No other client hears them, and nothing else
+  carries them: they are never a Health Connect record, never logged, and not kept after the
+  session ends.
+- `lapRecording(sessionId)` asks the device for a lap, or the next step of its plan. The host
+  hands it on only for a recorded workout the caller owns that is not being stopped, and the
+  client library sends it only when the host speaks version 8 and the session's device offers
+  `LAP`. It is a moment, not a state: it is not kept for a reconnect.
+- A new enum name in `recordingFeatures` is skipped by a reader that does not know it, so an older
+  client sees the device without the feature.
+
 ### Versioning
 
-`protocolVersion` is an integer, 7 in this version. Version 7 adds the `observations` capability,
+`protocolVersion` is an integer, 8 in this version. Version 8 adds `lapRecording`,
+`onRecordingMetrics` and `OpenLinkLiveMetrics`, the recording features `LIVE_METRICS` and `LAP`, and the
+optional request fields `maxHeartRateBpm`, `zoneBounds` and `units` (see Live figures of a recorded
+workout below); a side that negotiated an older version sends and hears none of them: a version 7 host
+has no `lapRecording` (the client library does not send it) and a version 7 client has no
+`onRecordingMetrics` (the host does not send it). Version 7 adds the `observations` capability,
 `getObservationKeys` and `getObservations` (see Observations below). Version 6 adds the `plans` capability and
 `setPlans` (see Plans below). Version 5 adds the `ecg` capability and
 `getEcgRecordings` (see ECG below). Version 4 adds the `elevation` capability,
@@ -288,7 +318,7 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   `integration` (`GARMIN`, `WEAROS`, `XIAOMI` so far), `connection` (`CONNECTED`, `DISCONNECTED`,
   `UNKNOWN`), `batteryPercent`, `batteryUpdatedAtMillis`, `lastSyncedAtMillis`, `syncing`,
   `supportsSync`, `supportsRecording`, `liveSampleTypes`, and from version 2 `recordingFeatures`
-  (subset of `GPS`, `HEART_RATE`, `PAUSE`, `AUTO_PAUSE`: what the device does when it records a
+  (subset of `GPS`, `HEART_RATE`, `PAUSE`, `AUTO_PAUSE` and from version 8 `LIVE_METRICS`, `LAP`: what the device does when it records a
   workout of its own), `exerciseTypes` (the Health Connect exercise types it can record itself),
   `measurements` (subset of `HEART_RATE`, `HRV`, `SPO2`, `SKIN_TEMPERATURE`: what it measures),
   `lastSyncResult` (`SUCCEEDED`, `INTERRUPTED`, `PERMISSION_MISSING`, `DISCONNECTED`, `FAILED`)
@@ -309,7 +339,11 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   each, a step a distance in metres (`d<metres>`) or a time in seconds (`t<seconds>`) and, to hold
   a pace, `p<fastest>-<slowest>` in seconds a kilometre (three digits each, the fastest first) or,
   to hold a heart rate, `h<lowest>-<highest>` in beats a minute (two or three digits each); a step
-  holds one of the two at most.
+  holds one of the two at most. From version 8 a `RECORD` request may also carry `maxHeartRateBpm`
+  (30 to 250; the wearable computes its zones from it), `zoneBounds` (the lowest heart rate of each
+  zone, zone 1 first, strictly rising, at most five, each 30 to 250; anything else counts as none)
+  and `units` (`METRIC` or `IMPERIAL`); a field a wearable has no use for is ignored, and a host
+  from before version 8 never reads them.
   `plan:d2000:d3000p240-299:d2000:d3000p240-299:d2000` is two kilometres easy, three at 4:00 to
   4:59, two easy, three at that pace again and two to cool down. A reader drops anything else.
   It needs no version: a host or wearable that does not know it, or cannot measure it, ignores
