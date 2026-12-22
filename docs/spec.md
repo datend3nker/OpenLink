@@ -278,7 +278,10 @@ capability the version does not carry.
 on your watch, and ask your morning sleep rating there". It is a capability of its own, not
 `settings` or `observations`: it moves a person's sleep, a health reading, from the client to the
 host, which neither carries (`settings` holds goals and choices, `observations` is read by the
-client, host to client), and the person decides on it separately. `setSleepNights(OpenLinkSleepNights)`
+client, host to client), so it has its own consent line and its own revoke switch. As for every
+capability, a first-party client that asks for it gets it with its other capabilities at its first
+hello (see the trust store); the person can revoke it at any time, which blocks later calls and
+callbacks but cannot take back what was handed over. `setSleepNights(OpenLinkSleepNights)`
 (oneway, client to host) hands over the nights the client shows, after its own source choice, merging
 and window, so the wearable shows the same night. The list replaces what the client shared before;
 an empty one removes them. `OpenLinkSleepNight`: `epochDay` (the local date of waking up), and
@@ -295,7 +298,9 @@ reader reads at most 256 entries. No private values in this spec: the examples u
 is a list of `OpenLinkPhoneSegment`: `startMillis`, `endMillis` (after the start, a span of at most
 one `MAX_ELAPSED_SECONDS`), and nullable `distanceMeters` and `ascentMeters` (0 to 20000): stretches
 the phone recorded while the watch was away. At most 8, oldest first; invalid ones dropped. Empty
-from an older host and when there were none. A client reads them only if the device offered the
+from an older host and when there were none; the host library clears them (and the shadow figures of
+the live metrics) for a client that negotiated 8, and keeps them with a finished workout across a
+restart. A client reads them only if the device offered the
 recording feature `PHONE_SEGMENTS`; a version 8 client ignores the keys.
 
 **GPS from the phone (`PHONE_GPS`).** The start request has `gpsSource`: `WATCH` (the default, and
@@ -313,13 +318,16 @@ microdegrees, 2 to 400 points of the same count, which the watch matches its GPS
 (the tolerance is the watch's). `targetImprovementPercent` (0 to 50) and `targetImprovementSeconds`
 (0 to 3600) say how much faster than the reference to be: every reference time is multiplied by
 `1 - percent/100`, then reduced by the seconds spread evenly over the distance; both null or 0 is the
-same pace. `OpenLinkShadow.valid()` returns null for a reference that cannot be run against; the
+same pace. A `targetImprovementSeconds` that is not below the sped-up duration is dropped, so the
+shadow's times stay positive and rising. `OpenLinkShadow.valid()` returns null for a reference that cannot be run against; the
 request reader drops it then, and the workout runs without a shadow. The watch link carries text
 lines: at the maximum, 800 table values (at most 8 characters and a separator) and 800 route values
 (at most 10 characters and a separator) come to under 13 KB as text, with real values 6 to 9 KB, so the
 whole reference fits the 16 KB a line may hold; a host whose link has a smaller line splits it (the
 host's matter). The
-client library sends `shadow` only to a device that offered `SHADOW`, else without.
+client library sends `shadow` only to a device that offered `SHADOW`, else without; the host
+library checks the same again against the device the request names (a request without a device
+carries neither shadow nor phone GPS), so a direct binder call cannot skip it.
 `OpenLinkLiveMetrics` has, all nullable and bounded by `valid()`: `shadowLeadSeconds` (+ ahead,
 - behind), `shadowLeadMeters` (same sign), `shadowPaceDeltaSecPerKm` (+ slower than the shadow,
 - faster), `shadowHeartRateDeltaBpm` and `shadowPowerDeltaWatts` (own minus shadow's). A host
@@ -335,7 +343,9 @@ every client with `sleep` at version 9 `onSleepRating(epochDay, rating)`. The an
 library keeps the last 32 nights' answers (`OpenLinkHost.publishSleepRating` returns whether the answer
 was taken); a prompt for a night answered already is not shown, and the answer is sent again to the
 asker at once. The client library passes the first `onSleepRating` of a night to its `sleepRatings`
-flow, and a prompt for an answered night is not sent. The host app may also keep the answer as an
+flow, and a prompt for an answered night is not sent. The host app persists the winners and gives them back with `restoreSleepRatings` before it
+handles new work, so the rule survives a restart of its process; the library keeps them in memory
+only. A late collector of `sleepRatings` gets the last 8 answers replayed. The host app may also keep the answer as an
 observation `sleep.rating` (version 7) for a client that reads, as before.
 
 **Compatibility.**

@@ -230,8 +230,15 @@ data class OpenLinkRecordingState(
      * This state as a peer that negotiated [version] may read it: a version 1 client reads a
      * phase it does not know as a failure, so to it a pause is still a recording.
      */
-    fun forVersion(version: Int): OpenLinkRecordingState =
-        if (phase == OpenLinkRecordingPhase.PAUSED && version < 2) copy(phase = OpenLinkRecordingPhase.RECORDING) else this
+    fun forVersion(version: Int): OpenLinkRecordingState {
+        var out = this
+        if (phase == OpenLinkRecordingPhase.PAUSED && version < 2) out = out.copy(phase = OpenLinkRecordingPhase.RECORDING)
+        // Version 9 data goes only to a peer that negotiated 9.
+        if (version < OpenLink.RECORDING_V9_VERSION && summary?.phoneSegments?.isNotEmpty() == true) {
+            out = out.copy(summary = summary.copy(phoneSegments = emptyList()))
+        }
+        return out
+    }
 
     override fun describeContents(): Int = 0
 

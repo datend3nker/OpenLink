@@ -40,6 +40,12 @@ data class OpenLinkLiveMetrics(
     val shadowPowerDeltaWatts: Int? = null,
 ) : Parcelable {
     /** These figures with every one outside what a workout can reach dropped: a null, not a clamp. */
+    /** These figures without the version 9 shadow ones, for a peer that negotiated an older version. */
+    fun withoutShadow(): OpenLinkLiveMetrics = copy(
+        shadowLeadSeconds = null, shadowLeadMeters = null, shadowPaceDeltaSecPerKm = null,
+        shadowHeartRateDeltaBpm = null, shadowPowerDeltaWatts = null,
+    )
+
     fun valid(): OpenLinkLiveMetrics = copy(
         elapsedSeconds = elapsedSeconds?.takeIf { it in 0..MAX_ELAPSED_SECONDS },
         heartRateBpm = heartRateBpm?.takeIf { it in HEART_RATE_RANGE },

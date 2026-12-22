@@ -133,11 +133,12 @@ class OpenLinkClientCore(
     private val _recordingMetrics = MutableSharedFlow<OpenLinkSessionMetrics>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = _recordingMetrics.asSharedFlow()
 
-    private val _sleepRatings = MutableSharedFlow<OpenLinkSleepAnswer>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val _sleepRatings = MutableSharedFlow<OpenLinkSleepAnswer>(replay = 8, extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
      * The answers to the morning sleep rating question (version 9), once per night however often
-     * the host repeats one: the first answer for a night is the one.
+     * the host repeats one: the first answer for a night is the one. The last 8 are replayed to a
+     * collector that starts late, so an answer that came while the app was not listening is not lost.
      */
     val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = _sleepRatings.asSharedFlow()
     private val answeredNights = linkedSetOf<Long>()
@@ -644,9 +645,11 @@ class OpenLinkClientCore(
         val host = host ?: return
         pendingNights?.let { host.setSleepNights(it); pendingNights = null }
         if (pendingPrompts.isNotEmpty()) {
-            val sent = pendingPrompts.values.toList()
-            pendingPrompts.clear()
-            sent.forEach { host.requestSleepRating(it) }
+            // Each prompt stays until the host call returned: one that throws, and those after it, wait for the next connection.
+            pendingPrompts.values.toList().forEach {
+                host.requestSleepRating(it)
+                pendingPrompts.remove(it.epochDay)
+            }
         }
     }
 
@@ -767,7 +770,7 @@ class OpenLinkClientCore(
         fun onSleepRating(epochDay: Long, rating: Int) {
             if (!granted(OpenLink.CAPABILITY_SLEEP) || rating !in OpenLinkSleepRating.RATINGS) return
             if (epochDay !in OpenLinkSleepNight.EPOCH_DAYS || !answeredNights.add(epochDay)) return
-            while (answeredNights.size > OpenLinkSleepNights.MAX_NIGHTS * 2) answeredNights.remove(answeredNights.first())
+            while (answeredNights.size > MAX_ANSWERED_KEPT) answeredNights.remove(answeredNights.first())
             pendingPrompts.remove(epochDay)
             _sleepRatings.tryEmit(OpenLinkSleepAnswer(epochDay, rating))
         }
@@ -783,6 +786,9 @@ class OpenLinkClientCore(
     }
 
     private companion object {
+        /** Nights whose answer was passed on, kept so a repeat is not; far beyond the host's own 32. */
+        const val MAX_ANSWERED_KEPT = 1024
+
         /** How many ended recorded workouts are remembered for a later, fuller end. */
         const val MAX_ENDED = 16
     }

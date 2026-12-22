@@ -134,4 +134,18 @@ class OpenLinkSleepBinderTest {
 
         assertThat(listener.ratings).isEmpty()
     }
+
+    @Test
+    fun `answers keep the newest 32 nights whatever the order, and a restored answer holds`() {
+        val host = host(9)
+        host.restoreSleepRatings(mapOf(19_000L to 5))
+        (19_001L..19_040L).forEach { host.publishSleepRating(it, 3) }
+
+        assertThat(host.publishSleepRating(19_040, 1)).isFalse()
+        assertThat(host.publishSleepRating(19_000, 1)).isTrue() // evicted as the oldest, so accepted again
+        host.restoreSleepRatings(mapOf(19_039L to 2))
+        host.binder.requestSleepRating(OpenLinkSleepRatingPrompt(19_039, 50, 400))
+        assertThat(listener.ratings.last()).isEqualTo(19_039L to 3)
+        assertThat(capabilities.prompts).isEmpty()
+    }
 }

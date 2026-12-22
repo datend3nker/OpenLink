@@ -1168,4 +1168,20 @@ class OpenLinkClientCoreTest {
         assertThat(heard).containsExactly(OpenLinkSleepAnswer(19_000, 4))
         assertThat(core2.requestSleepRating(tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000))).isFalse()
     }
+
+    @Test
+    fun `a prompt stays pending until its host call returned`() {
+        val failing = object : IOpenLinkHost by FakeHost(trusted) {
+            override fun requestSleepRating(prompt: tech.mmarca.openlink.OpenLinkSleepRatingPrompt?) = throw IllegalStateException("gone")
+        }
+        val prompt = tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000, 70, 420)
+        core.requestSleepRating(prompt)
+        runCatching { core.onConnected(failing, NoListener) }
+        core.onDisconnected()
+        val host = FakeHost(trusted)
+
+        core.onConnected(host, NoListener)
+
+        assertThat(host.prompts).containsExactly(prompt)
+    }
 }

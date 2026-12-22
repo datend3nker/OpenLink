@@ -15,7 +15,7 @@ import android.os.Bundle
  *
  * The shadow is sped up by the target: the reference time of every point is multiplied by
  * `1 - targetImprovementPercent / 100`, then reduced by `targetImprovementSeconds` spread
- * evenly over the distance; both absent or 0 is the same pace. A pause of the shadow is never made up.
+ * evenly over the distance (which [valid] keeps below the sped-up duration, so the shadow still finishes after it starts); both absent or 0 is the same pace. A pause of the shadow is never made up.
  *
  * Size: at most [MAX_POINTS] table points and [MAX_ROUTE_POINTS] route points, about 13 KB as a
  * text line on the watch link, under its 16 KB budget. [valid] holds the bounds.
@@ -65,13 +65,16 @@ data class OpenLinkShadow(
         val power = pointPowerWatts.takeIf { it.size == n && it.all { w -> w in 0..MAX_POWER_WATTS } }.orEmpty()
         val route = routeLatMicro.size == routeLonMicro.size && routeLatMicro.size in MIN_ROUTE_POINTS..MAX_ROUTE_POINTS &&
             routeLatMicro.all { it in -MAX_LAT_MICRO..MAX_LAT_MICRO } && routeLonMicro.all { it in -MAX_LON_MICRO..MAX_LON_MICRO }
+        val percent = targetImprovementPercent?.takeIf { it in 0..MAX_IMPROVEMENT_PERCENT }
+        val sped = durationSeconds.toLong() * (100 - (percent ?: 0)) / 100
         return copy(
             pointHeartRateBpm = heartRate,
             pointPowerWatts = power,
             routeLatMicro = if (route) routeLatMicro else emptyList(),
             routeLonMicro = if (route) routeLonMicro else emptyList(),
-            targetImprovementPercent = targetImprovementPercent?.takeIf { it in 0..MAX_IMPROVEMENT_PERCENT },
-            targetImprovementSeconds = targetImprovementSeconds?.takeIf { it in 0..MAX_IMPROVEMENT_SECONDS },
+            targetImprovementPercent = percent,
+            // Never a target that would make the shadow reach the finish at or before the start.
+            targetImprovementSeconds = targetImprovementSeconds?.takeIf { it in 0..MAX_IMPROVEMENT_SECONDS && it < sped },
         )
     }
 

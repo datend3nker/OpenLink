@@ -149,4 +149,22 @@ class OpenLinkV9Test {
         assertThat(read.phoneSegments[1].ascentMeters).isEqualTo(2)
         assertThat(roundTrip(OpenLinkRecordingState("s1", "w1", OpenLinkRecordingPhase.STOPPED, summary = OpenLinkWorkoutSummary()), OpenLinkRecordingState.CREATOR).summary!!.phoneSegments).isEmpty()
     }
+
+    @Test
+    fun `a seconds target that would end the shadow before it starts is dropped`() {
+        val v = shadow().copy(targetImprovementSeconds = 1500).valid()!!
+        assertThat(v.targetImprovementSeconds).isNull()
+        assertThat(shadow().copy(targetImprovementPercent = 50, targetImprovementSeconds = 750).valid()!!.targetImprovementSeconds).isNull()
+        assertThat(shadow().copy(targetImprovementPercent = 50, targetImprovementSeconds = 749).valid()!!.targetImprovementSeconds).isEqualTo(749)
+    }
+
+    @Test
+    fun `a version 8 peer is sent no phone segments and no shadow figures`() {
+        val seg = OpenLinkPhoneSegment(1_000, 2_000, 10)
+        val state = OpenLinkRecordingState("s1", "w1", OpenLinkRecordingPhase.STOPPED, summary = OpenLinkWorkoutSummary(phoneSegments = listOf(seg)))
+
+        assertThat(state.forVersion(8).summary!!.phoneSegments).isEmpty()
+        assertThat(state.forVersion(9).summary!!.phoneSegments).containsExactly(seg)
+        assertThat(OpenLinkLiveMetrics(heartRateBpm = 120, shadowLeadSeconds = 4).withoutShadow()).isEqualTo(OpenLinkLiveMetrics(heartRateBpm = 120))
+    }
 }
