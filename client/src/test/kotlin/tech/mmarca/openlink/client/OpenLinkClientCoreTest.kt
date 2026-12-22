@@ -55,7 +55,12 @@ class OpenLinkClientCoreTest {
         override fun getProfile(): OpenLinkProfile = hostProfile
         override fun getDevices(): MutableList<OpenLinkDevice> = hostDevices
         override fun requestSync(deviceId: String?) { calls += "sync:$deviceId" }
-        override fun startRecording(request: OpenLinkRecordingRequest?) { calls += "start:${request?.sessionId}" }
+        val started = mutableListOf<OpenLinkRecordingRequest>()
+        val sentNights = mutableListOf<tech.mmarca.openlink.OpenLinkSleepNights>()
+        val prompts = mutableListOf<tech.mmarca.openlink.OpenLinkSleepRatingPrompt>()
+        override fun setSleepNights(nights: tech.mmarca.openlink.OpenLinkSleepNights?) { sentNights += nights ?: return }
+        override fun requestSleepRating(prompt: tech.mmarca.openlink.OpenLinkSleepRatingPrompt?) { prompts += prompt ?: return }
+        override fun startRecording(request: OpenLinkRecordingRequest?) { calls += "start:${request?.sessionId}"; started += request ?: return }
         var dies = false
         override fun stopRecording(sessionId: String?) {
             if (dies) throw android.os.DeadObjectException()
@@ -125,6 +130,7 @@ class OpenLinkClientCoreTest {
         override fun onDataWritten(written: tech.mmarca.openlink.OpenLinkDataWritten?) = Unit
         override fun onSettingsChanged(settings: OpenLinkSettings?) = Unit
         override fun onElevationTilesChanged(tiles: OpenLinkElevationTiles?) = Unit
+        override fun onSleepRating(epochDay: Long, rating: Int) = Unit
         override fun asBinder(): IBinder? = null
     }
 
@@ -1100,5 +1106,66 @@ class OpenLinkClientCoreTest {
         assertThat(host.sentPlans.map { p -> p.plans.map { it.name } }).containsExactly(listOf("New"))
         core.events.onStateChanged(trusted.copy(protocolVersion = 6))
         assertThat(host.sentPlans).hasSize(1)
+    }
+
+    private fun shadow() = tech.mmarca.openlink.OpenLinkShadow(
+        "r1", "2026-05-14", 1500, 5000, listOf(0, 2500, 5000), listOf(0, 750, 1500),
+    )
+
+    @Test
+    fun `a shadow and phone GPS go only to a device that offered them`() {
+        val without = lapHost(setOf(tech.mmarca.openlink.OpenLinkRecordingFeature.GPS))
+        core.onConnected(without, NoListener)
+        core.startRecording(record().copy(shadow = shadow(), gpsSource = tech.mmarca.openlink.OpenLinkGpsSource.PHONE))
+
+        assertThat(without.started.single().shadow).isNull()
+        assertThat(without.started.single().gpsSource).isEqualTo(tech.mmarca.openlink.OpenLinkGpsSource.WATCH)
+    }
+
+    @Test
+    fun `a device that offered SHADOW and PHONE_GPS gets them`() {
+        val features = setOf(tech.mmarca.openlink.OpenLinkRecordingFeature.SHADOW, tech.mmarca.openlink.OpenLinkRecordingFeature.PHONE_GPS)
+        val host = lapHost(features)
+        core.onConnected(host, NoListener)
+        core.startRecording(record().copy(shadow = shadow(), gpsSource = tech.mmarca.openlink.OpenLinkGpsSource.PHONE))
+
+        assertThat(host.started.single().shadow).isEqualTo(shadow())
+        assertThat(host.started.single().gpsSource).isEqualTo(tech.mmarca.openlink.OpenLinkGpsSource.PHONE)
+    }
+
+    @Test
+    fun `sleep nights and a rating prompt wait for the host and go once`() {
+        val nights = tech.mmarca.openlink.OpenLinkSleepNights(listOf(tech.mmarca.openlink.OpenLinkSleepNight(19_000, asleepMinutes = 420)))
+        val prompt = tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000, 70, 420)
+        core.setSleepNights(nights)
+        assertThat(core.requestSleepRating(prompt)).isTrue()
+        val host = FakeHost(trusted)
+
+        core.onConnected(host, NoListener)
+
+        assertThat(host.sentNights).containsExactly(nights)
+        assertThat(host.prompts).containsExactly(prompt)
+    }
+
+    @Test
+    fun `a host older than 9 gets no sleep call, and the rating answer is reported once per night`() {
+        val old = FakeHost(trusted.copy(protocolVersion = 8, grantedCapabilities = OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 8)))
+        core.onConnected(old, NoListener)
+        core.setSleepNights(tech.mmarca.openlink.OpenLinkSleepNights(listOf(tech.mmarca.openlink.OpenLinkSleepNight(19_000, asleepMinutes = 420))))
+        assertThat(core.requestSleepRating(tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000))).isFalse()
+        assertThat(old.sentNights).isEmpty()
+
+        val host = FakeHost(trusted)
+        val core2 = OpenLinkClientCore(OpenLink.ALL_CAPABILITIES, "2.17.0", clock = { now })
+        core2.onConnected(host, NoListener)
+        val heard = mutableListOf<OpenLinkSleepAnswer>()
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { core2.sleepRatings.collect { heard += it } }
+        core2.events.onSleepRating(19_000, 4)
+        core2.events.onSleepRating(19_000, 2)
+        core2.events.onSleepRating(19_001, 9)
+        job.cancel()
+
+        assertThat(heard).containsExactly(OpenLinkSleepAnswer(19_000, 4))
+        assertThat(core2.requestSleepRating(tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000))).isFalse()
     }
 }

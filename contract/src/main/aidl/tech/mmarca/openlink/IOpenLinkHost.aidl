@@ -1,6 +1,8 @@
 package tech.mmarca.openlink;
 
 import tech.mmarca.openlink.IOpenLinkListener;
+import tech.mmarca.openlink.OpenLinkSleepNights;
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt;
 import tech.mmarca.openlink.OpenLinkHello;
 import tech.mmarca.openlink.OpenLinkState;
 import tech.mmarca.openlink.OpenLinkProfile;
@@ -80,4 +82,10 @@ interface IOpenLinkHost {
     // lap, version 8 (appended last). A lap of the recorded workout (or the next step of its plan),
     // for a device that offers OpenLinkRecordingFeature.LAP; the owner's session only.
     oneway void lapRecording(String sessionId);
+    // sleep, version 9 (appended last; capability sleep). The caller's resolved nights; they
+    // replace what it shared before, and an empty list removes them.
+    oneway void setSleepNights(in OpenLinkSleepNights nights);
+    // sleep, version 9. The caller has computed the night prompt.epochDay and asks the host to put
+    // the morning question on its wearable. The answer is onSleepRating, once per epochDay.
+    oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
 }

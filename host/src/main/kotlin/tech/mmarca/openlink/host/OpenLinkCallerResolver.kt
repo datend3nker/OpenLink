@@ -8,10 +8,10 @@ import tech.mmarca.openlink.OpenLinkSigners
  * Resolves the calling uid to one package and its signing certificate. A uid shared by
  * several packages is refused: the trust is given to an app, and such a uid is not one.
  */
-class OpenLinkCallerResolver(context: Context) {
+open class OpenLinkCallerResolver(context: Context) {
     private val packageManager = context.applicationContext.packageManager
 
-    fun resolve(uid: Int): OpenLinkCaller? {
+    open fun resolve(uid: Int): OpenLinkCaller? {
         val packages = packageManager.getPackagesForUid(uid)?.distinct().orEmpty()
         if (packages.size != 1) return null
         val packageName = packages.single()

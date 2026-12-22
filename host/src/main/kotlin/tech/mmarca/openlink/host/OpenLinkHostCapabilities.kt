@@ -10,6 +10,8 @@ import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRunDynamics
 import tech.mmarca.openlink.OpenLinkPlans
+import tech.mmarca.openlink.OpenLinkSleepNights
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkSettings
 
 /**
@@ -130,4 +132,19 @@ interface OpenLinkHostCapabilities {
      * drops what the host does not offer, sorts and answers a page ([OpenLinkObservation.page]).
      */
     fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> = emptyList()
+
+    // sleep, version 9. A host that shows no sleep leaves them as they are.
+    /**
+     * The nights the caller shares, already checked ([OpenLinkSleepNights.valid]); empty when it
+     * shares none. They replace what the caller shared before. No answer goes back.
+     */
+    fun setSleepNights(caller: OpenLinkCaller, nights: OpenLinkSleepNights) = Unit
+
+    /**
+     * The caller asks for the morning sleep rating question on the wearable, already checked
+     * ([OpenLinkSleepRatingPrompt.valid]). When the night has an answer already, the library does not call this: it
+     * answers the caller with that rating at once.
+     * The host app reports the answer with [OpenLinkHost.publishSleepRating].
+     */
+    fun requestSleepRating(caller: OpenLinkCaller, prompt: OpenLinkSleepRatingPrompt) = Unit
 }

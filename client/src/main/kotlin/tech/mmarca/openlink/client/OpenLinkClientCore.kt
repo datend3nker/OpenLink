@@ -30,7 +30,12 @@ import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
 import tech.mmarca.openlink.OpenLinkPlans
+import tech.mmarca.openlink.OpenLinkGpsSource
 import tech.mmarca.openlink.OpenLinkSettings
+import tech.mmarca.openlink.OpenLinkSleepNight
+import tech.mmarca.openlink.OpenLinkSleepNights
+import tech.mmarca.openlink.OpenLinkSleepRating
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkSigners
 import tech.mmarca.openlink.OpenLinkState
 
@@ -128,6 +133,15 @@ class OpenLinkClientCore(
     private val _recordingMetrics = MutableSharedFlow<OpenLinkSessionMetrics>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = _recordingMetrics.asSharedFlow()
 
+    private val _sleepRatings = MutableSharedFlow<OpenLinkSleepAnswer>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * The answers to the morning sleep rating question (version 9), once per night however often
+     * the host repeats one: the first answer for a night is the one.
+     */
+    val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = _sleepRatings.asSharedFlow()
+    private val answeredNights = linkedSetOf<Long>()
+
     private val _liveBatches = MutableSharedFlow<OpenLinkLiveBatch>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = _liveBatches.asSharedFlow()
 
@@ -146,6 +160,12 @@ class OpenLinkClientCore(
 
     /** The plans the app shares that the host has not taken yet; the latest wins. */
     private var pendingPlans: OpenLinkPlans? = null
+
+    /** The nights the app shares that the host has not taken yet; the latest wins. */
+    private var pendingNights: OpenLinkSleepNights? = null
+
+    /** Sleep rating questions the host has not taken yet, by night; the latest wins per night. */
+    private val pendingPrompts = linkedMapOf<Long, OpenLinkSleepRatingPrompt>()
 
     /** Settings the app changed that the host has not taken yet; the newer per key wins. */
     private var pendingSettings = OpenLinkSettings.EMPTY
@@ -267,6 +287,41 @@ class OpenLinkClientCore(
         pendingPlans = valid
         flushPlans()
     }
+
+    /**
+     * Shares the app's resolved sleep nights with the host (version 9, capability sleep): [nights]
+     * is every night the app wants shown and replaces what it said before; empty removes them.
+     * Sent now if allowed, else when the host next allows it; against a host older than version 9
+     * it is never sent. What does not fit is dropped here.
+     */
+    fun setSleepNights(nights: OpenLinkSleepNights) {
+        val valid = nights.valid()
+        val dropped = nights.nights.size - valid.nights.size
+        if (dropped > 0) log("dropped $dropped nights")
+        pendingNights = valid
+        flushSleep()
+    }
+
+    /**
+     * Asks the host to show the morning sleep rating question for the night in [prompt] (version
+     * 9, capability sleep). The answer comes on [sleepRatings], once per night. Kept until the host
+     * takes it; a prompt the host cannot take (older than version 9) is dropped and false is
+     * returned. True means it was sent or is waiting for the grant.
+     */
+    fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt): Boolean {
+        val valid = prompt.valid() ?: return false
+        if (valid.epochDay in answeredNights) return false
+        if (state()?.let { it.protocolVersion < OpenLink.SLEEP_VERSION } == true) return false
+        pendingPrompts[valid.epochDay] = valid
+        while (pendingPrompts.size > OpenLinkSleepNights.MAX_NIGHTS) pendingPrompts.remove(pendingPrompts.keys.first())
+        flushSleep()
+        return true
+    }
+
+    /** True if the device [deviceId] (any when null) offered [feature] and the host speaks version 9 or later. */
+    fun deviceOffers(deviceId: String?, feature: tech.mmarca.openlink.OpenLinkRecordingFeature): Boolean =
+        (state()?.protocolVersion ?: 1) >= OpenLink.RECORDING_V9_VERSION &&
+            _devices.value.any { (deviceId == null || it.id == deviceId) && feature in it.recordingFeatures }
 
     /**
      * Sends the settings the app changed now if allowed, else when the host next allows it
@@ -482,6 +537,7 @@ class OpenLinkClientCore(
         // The host grants settings only to a pair that speaks version 3. The host's settings are read when
         // the grant is newly there; after that its publishes keep them current.
         if (state.has(OpenLink.CAPABILITY_PLANS)) flushPlans()
+        if (state.has(OpenLink.CAPABILITY_SLEEP)) flushSleep()
         if (state.has(OpenLink.CAPABILITY_SETTINGS)) {
             if (before?.has(OpenLink.CAPABILITY_SETTINGS) != true) _hostSettings.value = host.settings?.checked() ?: OpenLinkSettings.EMPTY
             flushSettings()
@@ -533,6 +589,19 @@ class OpenLinkClientCore(
      * would stream instead of record, so a [OpenLinkRecordingMode.RECORD] request it cannot take
      * fails here, reported like any other failure, instead of being sent.
      */
+    /**
+     * [request] as this host may take it: the shadow and the phone GPS only where the device
+     * offered [tech.mmarca.openlink.OpenLinkRecordingFeature.SHADOW] and
+     * [tech.mmarca.openlink.OpenLinkRecordingFeature.PHONE_GPS] (which implies a version 9 host);
+     * else the workout runs without them. The client can read the same from [deviceOffers] first.
+     */
+    private fun forHost(request: OpenLinkRecordingRequest): OpenLinkRecordingRequest {
+        val shadow = request.shadow?.takeIf { deviceOffers(request.deviceId, tech.mmarca.openlink.OpenLinkRecordingFeature.SHADOW) }
+        val gps = request.gpsSource.takeIf { it == OpenLinkGpsSource.WATCH || deviceOffers(request.deviceId, tech.mmarca.openlink.OpenLinkRecordingFeature.PHONE_GPS) }
+            ?: OpenLinkGpsSource.WATCH
+        return if (shadow == request.shadow && gps == request.gpsSource) request else request.copy(shadow = shadow, gpsSource = gps)
+    }
+
     private fun begin(host: IOpenLinkHost, recording: Recording) {
         val request = recording.request
         val version = state()?.protocolVersion ?: 1
@@ -549,7 +618,7 @@ class OpenLinkClientCore(
             )
             return
         }
-        host.startRecording(request)
+        host.startRecording(forHost(request))
         recording.phase = Phase.SENT
         recording.wish?.let { (paused, at) ->
             if (paused) host.pauseRecording(request.sessionId, at) else host.resumeRecording(request.sessionId, at)
@@ -568,6 +637,17 @@ class OpenLinkClientCore(
         host?.setProfile(profile) ?: return
         pendingProfile = null
         _profileExchangedAtMillis.value = clock()
+    }
+
+    private fun flushSleep() {
+        if (!granted(OpenLink.CAPABILITY_SLEEP)) return
+        val host = host ?: return
+        pendingNights?.let { host.setSleepNights(it); pendingNights = null }
+        if (pendingPrompts.isNotEmpty()) {
+            val sent = pendingPrompts.values.toList()
+            pendingPrompts.clear()
+            sent.forEach { host.requestSleepRating(it) }
+        }
     }
 
     private fun flushPlans() {
@@ -683,6 +763,15 @@ class OpenLinkClientCore(
             _recordingMetrics.tryEmit(OpenLinkSessionMetrics(sessionId, metrics.valid()))
         }
 
+        /** The answer to a sleep rating question; the first for a night is passed on, the others dropped. */
+        fun onSleepRating(epochDay: Long, rating: Int) {
+            if (!granted(OpenLink.CAPABILITY_SLEEP) || rating !in OpenLinkSleepRating.RATINGS) return
+            if (epochDay !in OpenLinkSleepNight.EPOCH_DAYS || !answeredNights.add(epochDay)) return
+            while (answeredNights.size > OpenLinkSleepNights.MAX_NIGHTS * 2) answeredNights.remove(answeredNights.first())
+            pendingPrompts.remove(epochDay)
+            _sleepRatings.tryEmit(OpenLinkSleepAnswer(epochDay, rating))
+        }
+
         fun onDataWritten(written: OpenLinkDataWritten) {
             if (granted(OpenLink.CAPABILITY_DEVICES)) _dataWritten.tryEmit(written)
         }
@@ -698,3 +787,6 @@ class OpenLinkClientCore(
         const val MAX_ENDED = 16
     }
 }
+
+/** The person's answer to the sleep rating question of the night [epochDay]: [rating] 1 to 5. */
+data class OpenLinkSleepAnswer(val epochDay: Long, val rating: Int)

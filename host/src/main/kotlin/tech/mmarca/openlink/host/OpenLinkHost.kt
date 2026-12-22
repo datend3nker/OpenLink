@@ -31,6 +31,10 @@ import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
 import tech.mmarca.openlink.OpenLinkPlans
+import tech.mmarca.openlink.OpenLinkSleepNight
+import tech.mmarca.openlink.OpenLinkSleepNights
+import tech.mmarca.openlink.OpenLinkSleepRating
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkState
 import tech.mmarca.openlink.OpenLinkTrust
@@ -251,6 +255,27 @@ class OpenLinkHost(
                 .onFailure { Log.i(TAG, "the host app refused plans: ${it.javaClass.simpleName}") }
         }
 
+        override fun setSleepNights(nights: OpenLinkSleepNights?) = gated(OpenLink.CAPABILITY_SLEEP) { caller ->
+            val received = nights ?: OpenLinkSleepNights.EMPTY
+            val valid = received.valid()
+            val dropped = received.nights.size - valid.nights.size
+            if (dropped > 0) Log.i(TAG, "dropped $dropped nights")
+            runCatching { capabilities.setSleepNights(caller, valid) }
+                .onFailure { Log.i(TAG, "the host app refused nights: ${it.javaClass.simpleName}") }
+        }
+
+        override fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt?) = gated(OpenLink.CAPABILITY_SLEEP) { caller ->
+            val valid = prompt?.valid() ?: return@gated
+            val answered = synchronized(sleepRatings) { sleepRatings[valid.epochDay] }
+            if (answered != null) {
+                // Answered already, on the wearable or the phone: tell, ask nothing.
+                broadcastTo(caller.packageName, OpenLink.CAPABILITY_SLEEP) { listener, _ -> listener.onSleepRating(valid.epochDay, answered) }
+                return@gated
+            }
+            runCatching { capabilities.requestSleepRating(caller, valid) }
+                .onFailure { Log.i(TAG, "the host app refused a sleep rating request: ${it.javaClass.simpleName}") }
+        }
+
         override fun getRunDynamics(sinceMillis: Long): List<OpenLinkRunDynamics> =
             gatedValue(OpenLink.CAPABILITY_DYNAMICS, emptyList()) {
                 OpenLinkRunDynamics.page(capabilities.runDynamics(sinceMillis), sinceMillis)
@@ -311,6 +336,26 @@ class OpenLinkHost(
     }
 
     private fun heldElevationTiles(): OpenLinkElevationTiles = capabilities.elevationTiles().withoutDescriptors().valid()
+
+    /**
+     * The person rated the night [epochDay] (version 9) with [rating] 1 to 5. The first answer for
+     * a night is the one: a second answer for it, from the other side, is dropped. Returns whether
+     * this answer was taken (and sent to every client that holds capability sleep at version 9).
+     */
+    fun publishSleepRating(epochDay: Long, rating: Int): Boolean {
+        if (epochDay !in OpenLinkSleepNight.EPOCH_DAYS || rating !in OpenLinkSleepRating.RATINGS) return false
+        synchronized(sleepRatings) {
+            if (sleepRatings.containsKey(epochDay)) return false
+            sleepRatings[epochDay] = rating
+        }
+        broadcast(OpenLink.CAPABILITY_SLEEP, OpenLink.SLEEP_VERSION) { it.onSleepRating(epochDay, rating) }
+        return true
+    }
+
+    /** The answers kept for the dedup, newest [MAX_RATINGS_KEPT] nights; a host app may also seed it with [publishSleepRating]. */
+    private val sleepRatings = object : LinkedHashMap<Long, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Int>?): Boolean = size > MAX_RATINGS_KEPT
+    }
 
     fun publishDevices(devices: List<OpenLinkDevice>) =
         broadcast(OpenLink.CAPABILITY_DEVICES) { it.onDevicesChanged(devices) }
@@ -514,5 +559,7 @@ class OpenLinkHost(
 
         /** The longest wait for an overdue stop, in uptime. */
         const val STOP_CHECK_MILLIS = 60_000L
+
+        const val MAX_RATINGS_KEPT = 32
     }
 }

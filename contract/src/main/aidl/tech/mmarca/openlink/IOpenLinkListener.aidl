@@ -52,4 +52,8 @@ oneway interface IOpenLinkListener {
      * minute while it runs; never a record, never logged.
      */
     void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);
+    // version 9. Appended last; capability sleep. The person answered the sleep rating question of
+    // the night epochDay (a local date's day number) with rating 1 to 5, on the wearable or the
+    // phone: the first answer is the one, so a night is reported once.
+    void onSleepRating(long epochDay, int rating);
 }

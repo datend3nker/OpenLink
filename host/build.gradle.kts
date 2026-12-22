@@ -19,6 +19,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     lint { checkReleaseBuilds = false }
+
+    // The binder test runs under Robolectric: Binder, Looper and RemoteCallbackList are the platform's.
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 
@@ -27,4 +30,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit4)
     testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+}
+
+// Robolectric's bytecode reader does not read the newest class files: the tests run on 21.
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
