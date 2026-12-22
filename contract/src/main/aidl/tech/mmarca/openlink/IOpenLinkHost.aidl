@@ -77,4 +77,7 @@ interface IOpenLinkHost {
     // sinceMillis, oldest first, a page of at most OpenLinkObservation.MAX_PER_ANSWER; empty at the end.
     List<OpenLinkObservationKey> getObservationKeys();
     List<OpenLinkObservation> getObservations(String key, long sinceMillis);
+    // lap, version 8 (appended last). A lap of the recorded workout (or the next step of its plan),
+    // for a device that offers OpenLinkRecordingFeature.LAP; the owner's session only.
+    oneway void lapRecording(String sessionId);
 }
