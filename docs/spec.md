@@ -148,6 +148,7 @@ The consent screen names each capability in plain words:
 | `ecg` | "Read the ECGs you recorded on your watch, with their traces" |
 | `plans` | "Give OpenWatch your running plans, to run on your watch without your phone" |
 | `observations` | "Read what your watch and OpenWatch noted, such as your morning sleep rating" |
+| `sleep` | "Show your nights on your watch, and ask your morning sleep rating there" |
 
 ### What the host shows
 
@@ -195,6 +196,9 @@ interface IOpenLinkHost {
     List<OpenLinkObservation> getObservations(String key, long sinceMillis);   // key null: all keys
     // recording, version 8 (appended last)
     oneway void lapRecording(String sessionId);
+    // sleep, version 9 (appended last)
+    oneway void setSleepNights(in OpenLinkSleepNights nights);
+    oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
 }
 
 oneway interface IOpenLinkListener {
@@ -211,6 +215,8 @@ oneway interface IOpenLinkListener {
     void onElevationTilesChanged(in OpenLinkElevationTiles tiles);     // capability elevation
     // version 8 (appended last), sent only to the client that owns the session and negotiated version 8
     void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);   // capability recording
+    // version 9 (appended last), sent only to a client that negotiated version 9
+    void onSleepRating(long epochDay, int rating);                     // capability sleep
 }
 ```
 
@@ -262,9 +268,103 @@ zero. A reader drops a figure out of range (it does not clamp it) and a message 
 - A new enum name in `recordingFeatures` is skipped by a reader that does not know it, so an older
   client sees the device without the feature.
 
+### Version 9
+
+One bump, five additions, all appended; nothing of version 8 changes. A capability and a recording
+feature are each negotiated as before: the host answers `min(client, host)`, and `usableAt` drops a
+capability the version does not carry.
+
+**Sleep nights to the host (`sleep`).** The new capability `sleep`, consent line "Show your nights
+on your watch, and ask your morning sleep rating there". It is a capability of its own, not
+`settings` or `observations`: it moves a person's sleep, a health reading, from the client to the
+host, which neither carries (`settings` holds goals and choices, `observations` is read by the
+client, host to client), so it has its own consent line and its own revoke switch. As for every
+capability, a first-party client that asks for it gets it with its other capabilities at its first
+hello (see the trust store); the person can revoke it at any time, which blocks later calls and
+callbacks but cannot take back what was handed over. `setSleepNights(OpenLinkSleepNights)`
+(oneway, client to host) hands over the nights the client shows, after its own source choice, merging
+and window, so the wearable shows the same night. The list replaces what the client shared before;
+an empty one removes them. `OpenLinkSleepNight`: `epochDay` (the local date of waking up), and
+nullable `asleepMinutes`, `awakeMinutes`, `remMinutes`, `lightMinutes`, `deepMinutes`,
+`inBedMinutes` (each 0 to 1440), `bedStartMinute` and `bedEndMinute` (minute of the local day,
+0 to 1439). Null is "not known", never 0. `valid()` drops a field out of range, then a night with no
+field left or an `epochDay` outside 0 to 100000; a date given twice keeps the last; at most 14
+nights, the newest; the sender and the host both apply it. The parcel is columns of integers
+(a date, then eight columns, `Int.MIN_VALUE` for null), 14 x 9 values at most, about 0.5 KB; a
+reader reads at most 256 entries. No private values in this spec: the examples use `asleepMinutes`
+420 and the like.
+
+**A phone-recorded stretch in the summary (`PHONE_SEGMENTS`).** `OpenLinkWorkoutSummary.phoneSegments`
+is a list of `OpenLinkPhoneSegment`: `startMillis`, `endMillis` (after the start, a span of at most
+one `MAX_ELAPSED_SECONDS`), and nullable `distanceMeters` and `ascentMeters` (0 to 20000): stretches
+the phone recorded while the watch was away. At most 8, oldest first; invalid ones dropped. Empty
+from an older host and when there were none; the host library clears them (and the shadow figures of
+the live metrics) for a client that negotiated 8, and keeps them with a finished workout across a
+restart. A client reads them only if the device offered the
+recording feature `PHONE_SEGMENTS`; a version 8 client ignores the keys.
+
+**GPS from the phone (`PHONE_GPS`).** The start request has `gpsSource`: `WATCH` (the default, and
+what an older client means) or `PHONE`. The client library sends `PHONE` only if the device offered
+`PHONE_GPS` (and the host speaks 9); otherwise it sends the request with `WATCH`, and the workout
+runs on the watch's GPS. A client can ask `deviceOffers(deviceId, PHONE_GPS)` first to tell the person.
+
+**Shadow training (`SHADOW`).** The start request may carry `shadow`, an `OpenLinkShadow`: the
+reference of an earlier workout of the same route. Fields: `referenceId` (at most 64 characters),
+`label` (at most 24, a date for the screen), `durationSeconds`, `distanceMeters`; the table
+`pointDistanceMeters` (strictly rising) with `pointElapsedSeconds` (never falling), 2 to 200 points;
+optional columns `pointHeartRateBpm` and `pointPowerWatts` of the same length (a column of another
+length or with a value out of range is dropped whole); the route `routeLatMicro` and `routeLonMicro`,
+microdegrees, 2 to 400 points of the same count, which the watch matches its GPS track against
+(the tolerance is the watch's). `targetImprovementPercent` (0 to 50) and `targetImprovementSeconds`
+(0 to 3600) say how much faster than the reference to be: every reference time is multiplied by
+`1 - percent/100`, then reduced by the seconds spread evenly over the distance; both null or 0 is the
+same pace. A `targetImprovementSeconds` that is not below the sped-up duration is dropped, so the
+shadow's times stay positive and rising. `OpenLinkShadow.valid()` returns null for a reference that cannot be run against; the
+request reader drops it then, and the workout runs without a shadow. The watch link carries text
+lines: at the maximum, 800 table values (at most 8 characters and a separator) and 800 route values
+(at most 10 characters and a separator) come to under 13 KB as text, with real values 6 to 9 KB, so the
+whole reference fits the 16 KB a line may hold; a host whose link has a smaller line splits it (the
+host's matter). The
+client library sends `shadow` only to a device that offered `SHADOW`, else without; the host
+library checks the same again against the device the request names (a request without a device
+carries neither shadow nor phone GPS), so a direct binder call cannot skip it.
+`OpenLinkLiveMetrics` has, all nullable and bounded by `valid()`: `shadowLeadSeconds` (+ ahead,
+- behind), `shadowLeadMeters` (same sign), `shadowPaceDeltaSecPerKm` (+ slower than the shadow,
+- faster), `shadowHeartRateDeltaBpm` and `shadowPowerDeltaWatts` (own minus shadow's). A host
+without `SHADOW` sends none.
+
+**The morning sleep rating (`sleep`).** OpenWatch is the host and OpenVitals the client, and a host
+exposes calls the client makes while events flow to the client through the listener. So: the client,
+having computed the night, calls `requestSleepRating(OpenLinkSleepRatingPrompt(epochDay, score?,
+asleepMinutes?))` (score 0 to 100); the host shows the question "how did you sleep?" (1 to 5) on the
+wearable, with its own words, and when the person answers, on the wearable or on the phone, tells
+every client with `sleep` at version 9 `onSleepRating(epochDay, rating)`. The answer to a night is
+**taken once**: the first answer for an `epochDay` wins, wherever given; a second is dropped. The host
+library keeps the last 32 nights' answers (`OpenLinkHost.publishSleepRating` returns whether the answer
+was taken); a prompt for a night answered already is not shown, and the answer is sent again to the
+asker at once. The client library passes the first `onSleepRating` of a night to its `sleepRatings`
+flow, and a prompt for an answered night is not sent. The host app persists the winners and gives them back with `restoreSleepRatings` before it
+handles new work, so the rule survives a restart of its process; the library keeps them in memory
+only. A late collector of `sleepRatings` gets the last 8 answers replayed. The host app may also keep the answer as an
+observation `sleep.rating` (version 7) for a client that reads, as before.
+
+**Compatibility.**
+- An old client (8) with a new host: it never asks for `sleep` (an unknown capability is ignored by
+  hello) and sends neither `gpsSource` nor `shadow`; it reads a summary and metrics without the new
+  keys, and ignores the keys it does not know. The host sends it no `onSleepRating`.
+- A new client with an old host (8): hello answers 8, `usableAt` drops `sleep`, the client library
+  sends no `setSleepNights` or `requestSleepRating` (a prompt returns false); `gpsSource` and `shadow`
+  are not sent (the device offers neither flag, a version 8 device never lists them); the summary has no
+  `phoneSegments` and the metrics no shadow fields: every one reads as null or empty. The workout runs
+  as in version 8.
+- An unknown name in `recordingFeatures` is skipped by an older reader, as in version 8.
+
 ### Versioning
 
-`protocolVersion` is an integer, 8 in this version. Version 8 adds `lapRecording`,
+`protocolVersion` is an integer, 9 in this version. Version 9 adds the `sleep` capability, `setSleepNights`,
+`requestSleepRating` and `onSleepRating`, the recording features `PHONE_SEGMENTS`, `PHONE_GPS` and
+`SHADOW`, the request fields `gpsSource` and `shadow`, the summary's `phoneSegments` and the shadow
+fields of `OpenLinkLiveMetrics` (see Version 9 below); the compatibility rules are there. Version 8 adds `lapRecording`,
 `onRecordingMetrics` and `OpenLinkLiveMetrics`, the recording features `LIVE_METRICS` and `LAP`, and the
 optional request fields `maxHeartRateBpm`, `zoneBounds` and `units` (see Live figures of a recorded
 workout below); a side that negotiated an older version sends and hears none of them: a version 7 host

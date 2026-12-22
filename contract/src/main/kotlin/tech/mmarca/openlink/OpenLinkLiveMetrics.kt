@@ -28,8 +28,24 @@ data class OpenLinkLiveMetrics(
     val lapCount: Int? = null,
     /** When the figures were taken, the phone's clock. */
     val atMillis: Long = 0L,
+    /** Version 9, a shadow training: seconds ahead of the shadow (+) or behind it (-) at this distance. */
+    val shadowLeadSeconds: Int? = null,
+    /** Version 9: metres ahead (+) or behind (-) the shadow at this elapsed time. */
+    val shadowLeadMeters: Int? = null,
+    /** Version 9: how many seconds a kilometre slower (+) or faster (-) than the shadow's pace here. */
+    val shadowPaceDeltaSecPerKm: Int? = null,
+    /** Version 9: heart rate minus the shadow's at this point, beats a minute. */
+    val shadowHeartRateDeltaBpm: Int? = null,
+    /** Version 9: power minus the shadow's at this point, watts. */
+    val shadowPowerDeltaWatts: Int? = null,
 ) : Parcelable {
     /** These figures with every one outside what a workout can reach dropped: a null, not a clamp. */
+    /** These figures without the version 9 shadow ones, for a peer that negotiated an older version. */
+    fun withoutShadow(): OpenLinkLiveMetrics = copy(
+        shadowLeadSeconds = null, shadowLeadMeters = null, shadowPaceDeltaSecPerKm = null,
+        shadowHeartRateDeltaBpm = null, shadowPowerDeltaWatts = null,
+    )
+
     fun valid(): OpenLinkLiveMetrics = copy(
         elapsedSeconds = elapsedSeconds?.takeIf { it in 0..MAX_ELAPSED_SECONDS },
         heartRateBpm = heartRateBpm?.takeIf { it in HEART_RATE_RANGE },
@@ -41,13 +57,20 @@ data class OpenLinkLiveMetrics(
         stepRemainingSeconds = stepRemainingSeconds?.takeIf { it in 0..MAX_ELAPSED_SECONDS },
         lapCount = lapCount?.takeIf { it in 0..MAX_LAPS },
         atMillis = atMillis.coerceAtLeast(0L),
+        shadowLeadSeconds = shadowLeadSeconds?.takeIf { it in -MAX_SHADOW_SECONDS..MAX_SHADOW_SECONDS },
+        shadowLeadMeters = shadowLeadMeters?.takeIf { it in -MAX_DISTANCE_METERS..MAX_DISTANCE_METERS },
+        shadowPaceDeltaSecPerKm = shadowPaceDeltaSecPerKm?.takeIf { it in -MAX_PACE_DELTA..MAX_PACE_DELTA },
+        shadowHeartRateDeltaBpm = shadowHeartRateDeltaBpm?.takeIf { it in -MAX_HEART_RATE_DELTA..MAX_HEART_RATE_DELTA },
+        shadowPowerDeltaWatts = shadowPowerDeltaWatts?.takeIf { it in -MAX_POWER_DELTA..MAX_POWER_DELTA },
     )
 
     /** Nothing in it: no figure to show. */
     val isEmpty: Boolean
         get() = elapsedSeconds == null && heartRateBpm == null && zone == null && distanceMeters == null &&
             speedDmPerSecond == null && altitudeMeters == null && stepIndex == null &&
-            stepRemainingSeconds == null && lapCount == null
+            stepRemainingSeconds == null && lapCount == null && shadowLeadSeconds == null &&
+            shadowLeadMeters == null && shadowPaceDeltaSecPerKm == null && shadowHeartRateDeltaBpm == null &&
+            shadowPowerDeltaWatts == null
 
     fun toBundle(): Bundle = Bundle().apply {
         putNullableInt(KEY_ELAPSED, elapsedSeconds)
@@ -60,6 +83,11 @@ data class OpenLinkLiveMetrics(
         putNullableInt(KEY_STEP_REMAINING, stepRemainingSeconds)
         putNullableInt(KEY_LAPS, lapCount)
         putLong(KEY_AT, atMillis)
+        putNullableInt(KEY_SHADOW_LEAD_S, shadowLeadSeconds)
+        putNullableInt(KEY_SHADOW_LEAD_M, shadowLeadMeters)
+        putNullableInt(KEY_SHADOW_PACE, shadowPaceDeltaSecPerKm)
+        putNullableInt(KEY_SHADOW_HR, shadowHeartRateDeltaBpm)
+        putNullableInt(KEY_SHADOW_POWER, shadowPowerDeltaWatts)
     }
 
     override fun describeContents(): Int = 0
@@ -77,6 +105,10 @@ data class OpenLinkLiveMetrics(
         const val MAX_ALTITUDE_METERS = 9000
         const val MAX_STEP_INDEX = 99
         const val MAX_LAPS = 9999
+        const val MAX_SHADOW_SECONDS = 36 * 3600
+        const val MAX_PACE_DELTA = 3600
+        const val MAX_HEART_RATE_DELTA = 200
+        const val MAX_POWER_DELTA = 3000
 
         private const val KEY_ELAPSED = "elapsedSeconds"
         private const val KEY_HEART_RATE = "heartRateBpm"
@@ -88,6 +120,11 @@ data class OpenLinkLiveMetrics(
         private const val KEY_STEP_REMAINING = "stepRemainingSeconds"
         private const val KEY_LAPS = "lapCount"
         private const val KEY_AT = "atMillis"
+        private const val KEY_SHADOW_LEAD_S = "shadowLeadSeconds"
+        private const val KEY_SHADOW_LEAD_M = "shadowLeadMeters"
+        private const val KEY_SHADOW_PACE = "shadowPaceDeltaSecPerKm"
+        private const val KEY_SHADOW_HR = "shadowHeartRateDeltaBpm"
+        private const val KEY_SHADOW_POWER = "shadowPowerDeltaWatts"
 
         fun fromBundle(bundle: Bundle): OpenLinkLiveMetrics = OpenLinkLiveMetrics(
             elapsedSeconds = bundle.getNullableInt(KEY_ELAPSED),
@@ -100,6 +137,11 @@ data class OpenLinkLiveMetrics(
             stepRemainingSeconds = bundle.getNullableInt(KEY_STEP_REMAINING),
             lapCount = bundle.getNullableInt(KEY_LAPS),
             atMillis = bundle.getLong(KEY_AT, 0L),
+            shadowLeadSeconds = bundle.getNullableInt(KEY_SHADOW_LEAD_S),
+            shadowLeadMeters = bundle.getNullableInt(KEY_SHADOW_LEAD_M),
+            shadowPaceDeltaSecPerKm = bundle.getNullableInt(KEY_SHADOW_PACE),
+            shadowHeartRateDeltaBpm = bundle.getNullableInt(KEY_SHADOW_HR),
+            shadowPowerDeltaWatts = bundle.getNullableInt(KEY_SHADOW_POWER),
         )
 
         @JvmField

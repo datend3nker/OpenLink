@@ -3,7 +3,7 @@ package tech.mmarca.openlink
 /** The constants both sides of the channel agree on. See docs/spec.md. */
 object OpenLink {
     /** The protocol this library speaks. Both sides send theirs in hello and use the lower. */
-    const val PROTOCOL_VERSION: Int = 8
+    const val PROTOCOL_VERSION: Int = 9
 
     /** The intent action a host's service answers to; the client also names the host's package. */
     const val ACTION_HOST: String = "tech.mmarca.openlink.action.HOST"
@@ -56,6 +56,19 @@ object OpenLink {
     /** The first protocol version that carries [CAPABILITY_OBSERVATIONS]. */
     const val OBSERVATIONS_VERSION: Int = 7
 
+    /**
+     * Version 9: the client's resolved sleep nights ([OpenLinkSleepNights]) and its request to
+     * ask for a morning sleep rating ([OpenLinkSleepRatingPrompt]), client to host; and the
+     * rating the person gave ([OpenLinkSleepRating]), host to client.
+     */
+    const val CAPABILITY_SLEEP: String = "sleep"
+
+    /** The first protocol version that carries [CAPABILITY_SLEEP]. */
+    const val SLEEP_VERSION: Int = 9
+
+    /** The first protocol version of the phone-segment, phone-GPS and shadow recording fields. */
+    const val RECORDING_V9_VERSION: Int = 9
+
     val ALL_CAPABILITIES: Set<String> = setOf(
         CAPABILITY_PROFILE,
         CAPABILITY_DEVICES,
@@ -67,6 +80,7 @@ object OpenLink {
         CAPABILITY_ECG,
         CAPABILITY_PLANS,
         CAPABILITY_OBSERVATIONS,
+        CAPABILITY_SLEEP,
     )
 
     /** The first protocol version that carries a capability; one not named here is in version 1. */
@@ -78,6 +92,7 @@ object OpenLink {
             CAPABILITY_ECG to ECG_VERSION,
             CAPABILITY_PLANS to PLANS_VERSION,
             CAPABILITY_OBSERVATIONS to OBSERVATIONS_VERSION,
+            CAPABILITY_SLEEP to SLEEP_VERSION,
         )
 
     /** The part of [capabilities] that a pair speaking [version] may use. */
@@ -161,7 +176,19 @@ enum class OpenLinkRecordingFeature {
 
     /** Version 8: the device takes a lap (or the next step of a plan) on request. */
     LAP,
+
+    /** Version 9: the device reports the stretches the phone recorded while it was away ([OpenLinkPhoneSegment]). */
+    PHONE_SEGMENTS,
+
+    /** Version 9: the device can take its GPS from the phone ([OpenLinkGpsSource.PHONE]). */
+    PHONE_GPS,
+
+    /** Version 9: the device runs a shadow training against a reference ([OpenLinkShadow]). */
+    SHADOW,
 }
+
+/** Where a recorded workout takes its position from (version 9). */
+enum class OpenLinkGpsSource { WATCH, PHONE }
 
 /** The units a wearable shows its figures in (version 8). */
 enum class OpenLinkUnits { METRIC, IMPERIAL }

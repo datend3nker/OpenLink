@@ -280,6 +280,10 @@ class OpenLinkSessionsTest {
             zoneLowerBoundsBpm = listOf(100, 120, 140),
             trimp = 42.5,
             heartRateRecovery1MinBpm = 25,
+            phoneSegments = listOf(
+                tech.mmarca.openlink.OpenLinkPhoneSegment(1_000, 5_000, 120, null),
+                tech.mmarca.openlink.OpenLinkPhoneSegment(6_000, 9_000, null, 4),
+            ),
         )
         val last = stopped("watch", at = 9).copy(deviceId = "dev\twith;tab", summary = summary)
         OpenLinkSessions(storage).apply {

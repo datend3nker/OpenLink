@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import tech.mmarca.openlink.OpenLink
+import tech.mmarca.openlink.OpenLinkPhoneSegment
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
 import tech.mmarca.openlink.OpenLinkRecordingRequest
@@ -486,6 +487,10 @@ class OpenLinkSessions(
                     it.trimp?.toString().orEmpty(),
                     it.heartRateRecovery1MinBpm?.toString().orEmpty(),
                     it.heartRateRecovery2MinBpm?.toString().orEmpty(),
+                    // version 9: "start,end,distance,ascent" per segment, "|" between, empty fields for null
+                    it.phoneSegments.take(OpenLinkPhoneSegment.MAX_SEGMENTS).joinToString("|") { seg ->
+                        listOf(seg.startMillis, seg.endMillis, seg.distanceMeters?.toString().orEmpty(), seg.ascentMeters?.toString().orEmpty()).joinToString(",")
+                    },
                 ).joinToString(";")
             }.orEmpty()
             return listOf(FINISHED, owner, last.phase.name, last.atMillis.toString(), last.reason.orEmpty().replace('\t', ' '), summary + "\t" + last.deviceId)
@@ -504,7 +509,8 @@ class OpenLinkSessions(
 
         private fun decodeSummary(text: String): OpenLinkWorkoutSummary? {
             val parts = text.split(';')
-            if (parts.size != 5) return null
+            // Five fields before version 9, a sixth (the phone segments) from it: both are read.
+            if (parts.size != 5 && parts.size != 6) return null
             fun ints(list: String) = if (list.isEmpty()) emptyList() else list.split(',').mapNotNull(String::toIntOrNull)
             return OpenLinkWorkoutSummary(
                 zoneSeconds = ints(parts[0]),
@@ -512,6 +518,11 @@ class OpenLinkSessions(
                 trimp = parts[2].toDoubleOrNull(),
                 heartRateRecovery1MinBpm = parts[3].toIntOrNull(),
                 heartRateRecovery2MinBpm = parts[4].toIntOrNull(),
+                phoneSegments = parts.getOrNull(5).orEmpty().split('|').mapNotNull { seg ->
+                    val f = seg.split(',')
+                    if (f.size != 4) return@mapNotNull null
+                    OpenLinkPhoneSegment(f[0].toLongOrNull() ?: return@mapNotNull null, f[1].toLongOrNull() ?: return@mapNotNull null, f[2].toIntOrNull(), f[3].toIntOrNull())
+                }.let(OpenLinkPhoneSegment::valid),
             )
         }
     }

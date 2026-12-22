@@ -30,7 +30,13 @@ import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
+import tech.mmarca.openlink.OpenLinkGpsSource
 import tech.mmarca.openlink.OpenLinkPlans
+import tech.mmarca.openlink.OpenLinkRecordingFeature
+import tech.mmarca.openlink.OpenLinkSleepNight
+import tech.mmarca.openlink.OpenLinkSleepNights
+import tech.mmarca.openlink.OpenLinkSleepRating
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkState
 import tech.mmarca.openlink.OpenLinkTrust
@@ -144,7 +150,7 @@ class OpenLinkHost(
             gated(OpenLink.CAPABILITY_DEVICES) { capabilities.requestSync(it, deviceId ?: return@gated) }
 
         override fun startRecording(request: OpenLinkRecordingRequest?) = gated(OpenLink.CAPABILITY_RECORDING) { caller ->
-            request ?: return@gated
+            val request = sanitizeV9(request ?: return@gated, caller.packageName)
             // A workout whose end is overdue frees its place before the start counts places.
             if (request.mode == OpenLinkRecordingMode.RECORD) expireStops()
             val start = synchronized(recordingLock) {
@@ -251,6 +257,30 @@ class OpenLinkHost(
                 .onFailure { Log.i(TAG, "the host app refused plans: ${it.javaClass.simpleName}") }
         }
 
+        override fun setSleepNights(nights: OpenLinkSleepNights?) = gated(OpenLink.CAPABILITY_SLEEP) { caller ->
+            val received = nights ?: OpenLinkSleepNights.EMPTY
+            val valid = received.valid()
+            val dropped = received.nights.size - valid.nights.size
+            if (dropped > 0) Log.i(TAG, "dropped $dropped nights")
+            runCatching { capabilities.setSleepNights(caller, valid) }
+                .onFailure { Log.i(TAG, "the host app refused nights: ${it.javaClass.simpleName}") }
+        }
+
+        override fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt?) = gated(OpenLink.CAPABILITY_SLEEP) { caller ->
+            val valid = prompt?.valid() ?: return@gated
+            // Held across the hand-over, so an answer cannot slip in between the check and the prompt.
+            synchronized(sleepRatings) {
+                val answered = sleepRatings[valid.epochDay]
+                if (answered != null) {
+                    // Answered already, on the wearable or the phone: tell, ask nothing.
+                    broadcastTo(caller.packageName, OpenLink.CAPABILITY_SLEEP) { listener, _ -> listener.onSleepRating(valid.epochDay, answered) }
+                } else {
+                    runCatching { capabilities.requestSleepRating(caller, valid) }
+                        .onFailure { Log.i(TAG, "the host app refused a sleep rating request: ${it.javaClass.simpleName}") }
+                }
+            }
+        }
+
         override fun getRunDynamics(sinceMillis: Long): List<OpenLinkRunDynamics> =
             gatedValue(OpenLink.CAPABILITY_DYNAMICS, emptyList()) {
                 OpenLinkRunDynamics.page(capabilities.runDynamics(sinceMillis), sinceMillis)
@@ -312,6 +342,38 @@ class OpenLinkHost(
 
     private fun heldElevationTiles(): OpenLinkElevationTiles = capabilities.elevationTiles().withoutDescriptors().valid()
 
+    /**
+     * The person rated the night [epochDay] (version 9) with [rating] 1 to 5. The first answer for
+     * a night is the one: a second answer for it, from the other side, is dropped. Returns whether
+     * this answer was taken (and sent to every client that holds capability sleep at version 9).
+     */
+    fun publishSleepRating(epochDay: Long, rating: Int): Boolean {
+        if (epochDay !in OpenLinkSleepNight.EPOCH_DAYS || rating !in OpenLinkSleepRating.RATINGS) return false
+        synchronized(sleepRatings) {
+            if (sleepRatings.containsKey(epochDay)) return false
+            sleepRatings[epochDay] = rating
+            // The newest nights stay, whatever order the answers come in.
+            while (sleepRatings.size > MAX_RATINGS_KEPT) sleepRatings.pollFirstEntry()
+        }
+        broadcast(OpenLink.CAPABILITY_SLEEP, OpenLink.SLEEP_VERSION) { it.onSleepRating(epochDay, rating) }
+        return true
+    }
+
+    /** The answers kept for the dedup, the newest [MAX_RATINGS_KEPT] nights. In memory only: the host app persists the winners and [restoreSleepRatings] them. */
+    private val sleepRatings = java.util.TreeMap<Long, Int>()
+
+    /**
+     * Gives back the answers the host app kept across a restart of its process, before it handles
+     * new work: the first-answer rule then holds across it. Nothing is sent to a client.
+     */
+    fun restoreSleepRatings(ratings: Map<Long, Int>) {
+        synchronized(sleepRatings) {
+            ratings.filter { (day, rating) -> day in OpenLinkSleepNight.EPOCH_DAYS && rating in OpenLinkSleepRating.RATINGS }
+                .forEach { (day, rating) -> sleepRatings.putIfAbsent(day, rating) }
+            while (sleepRatings.size > MAX_RATINGS_KEPT) sleepRatings.pollFirstEntry()
+        }
+    }
+
     fun publishDevices(devices: List<OpenLinkDevice>) =
         broadcast(OpenLink.CAPABILITY_DEVICES) { it.onDevicesChanged(devices) }
 
@@ -354,11 +416,32 @@ class OpenLinkHost(
     fun publishRecordingMetrics(sessionId: String, metrics: OpenLinkLiveMetrics) {
         val valid = metrics.valid().takeUnless { it.isEmpty } ?: return
         val owner = sessions.owner(OpenLink.CAPABILITY_RECORDING, sessionId) ?: return
+        // The shadow figures are version 9: a version 8 owner hears the rest, and nothing if only those were there.
+        val version = core.versionOf(owner)
+        val sent = (if (version >= OpenLink.RECORDING_V9_VERSION) valid else valid.withoutShadow()).takeUnless { it.isEmpty } ?: return
         forEachListener { listener, caller ->
-            if (caller.packageName == owner && core.allows(caller, OpenLink.CAPABILITY_RECORDING) && core.versionOf(owner) >= 8) {
-                listener.onRecordingMetrics(sessionId, valid)
+            if (caller.packageName == owner && core.allows(caller, OpenLink.CAPABILITY_RECORDING) && version >= 8) {
+                listener.onRecordingMetrics(sessionId, sent)
             }
         }
+    }
+
+    /**
+     * The version 9 parts of a start request ([OpenLinkRecordingRequest.shadow], phone GPS) kept
+     * only when the owner speaks 9 and the device the request names offered the feature: the
+     * client library already asks, but a direct binder call does not. A request without a device
+     * (a stream) carries neither.
+     */
+    private fun sanitizeV9(request: OpenLinkRecordingRequest, packageName: String): OpenLinkRecordingRequest {
+        if (request.shadow == null && request.gpsSource == OpenLinkGpsSource.WATCH) return request
+        val features = if (core.versionOf(packageName) >= OpenLink.RECORDING_V9_VERSION && request.deviceId != null) {
+            runCatching { capabilities.devices() }.getOrDefault(emptyList()).firstOrNull { it.id == request.deviceId }?.recordingFeatures.orEmpty()
+        } else {
+            emptySet()
+        }
+        val shadow = request.shadow?.takeIf { OpenLinkRecordingFeature.SHADOW in features }
+        val gps = if (OpenLinkRecordingFeature.PHONE_GPS in features) request.gpsSource else OpenLinkGpsSource.WATCH
+        return if (shadow == request.shadow && gps == request.gpsSource) request else request.copy(shadow = shadow, gpsSource = gps)
     }
 
     /** Ends the stopped workouts whose end is overdue, tells their owners, and waits for the next. */
@@ -514,5 +597,7 @@ class OpenLinkHost(
 
         /** The longest wait for an overdue stop, in uptime. */
         const val STOP_CHECK_MILLIS = 60_000L
+
+        const val MAX_RATINGS_KEPT = 32
     }
 }

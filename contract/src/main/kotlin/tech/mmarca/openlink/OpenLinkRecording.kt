@@ -42,6 +42,19 @@ data class OpenLinkRecordingRequest(
     val zoneBounds: List<Int> = emptyList(),
     /** Version 8: the units the wearable shows its figures in; null: its own. */
     val units: OpenLinkUnits? = null,
+    /**
+     * Version 9: where the workout takes its position from. [OpenLinkGpsSource.PHONE] only if the
+     * device offered [OpenLinkRecordingFeature.PHONE_GPS]; a host without it records with the
+     * watch's GPS, whatever is asked. Default [OpenLinkGpsSource.WATCH], which is also what an
+     * older client means.
+     */
+    val gpsSource: OpenLinkGpsSource = OpenLinkGpsSource.WATCH,
+    /**
+     * Version 9: the reference to run against, only for a device that offered
+     * [OpenLinkRecordingFeature.SHADOW]. [OpenLinkShadow.valid] decides: one that does not fit is
+     * no shadow, and the workout runs as it would without.
+     */
+    val shadow: OpenLinkShadow? = null,
 ) : Parcelable {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_SESSION, sessionId)
@@ -53,6 +66,8 @@ data class OpenLinkRecordingRequest(
         putNullableInt(KEY_MAX_HR, maxHeartRateBpm)
         if (zoneBounds.isNotEmpty()) putIntegerArrayList(KEY_ZONE_BOUNDS, ArrayList(zoneBounds))
         if (units != null) putString(KEY_UNITS, units.name)
+        if (gpsSource != OpenLinkGpsSource.WATCH) putString(KEY_GPS_SOURCE, gpsSource.name)
+        if (shadow != null) putBundle(KEY_SHADOW, shadow.toBundle())
     }
 
     override fun describeContents(): Int = 0
@@ -69,6 +84,8 @@ data class OpenLinkRecordingRequest(
         private const val KEY_MAX_HR = "maxHeartRateBpm"
         private const val KEY_ZONE_BOUNDS = "zoneBounds"
         private const val KEY_UNITS = "units"
+        private const val KEY_GPS_SOURCE = "gpsSource"
+        private const val KEY_SHADOW = "shadow"
 
         /** The most heart-rate zones a request names bounds for. */
         const val MAX_ZONES = 5
@@ -101,6 +118,8 @@ data class OpenLinkRecordingRequest(
             maxHeartRateBpm = bundle.getNullableInt(KEY_MAX_HR)?.takeIf { it in OpenLinkLiveMetrics.HEART_RATE_RANGE },
             zoneBounds = validZoneBounds(bundle.getIntegerArrayList(KEY_ZONE_BOUNDS).orEmpty()),
             units = bundle.getEnumOrNull<OpenLinkUnits>(KEY_UNITS),
+            gpsSource = bundle.getEnumOrNull<OpenLinkGpsSource>(KEY_GPS_SOURCE) ?: OpenLinkGpsSource.WATCH,
+            shadow = bundle.getBundle(KEY_SHADOW)?.let(OpenLinkShadow::fromBundle)?.valid(),
         )
 
         @JvmField
@@ -123,6 +142,12 @@ data class OpenLinkWorkoutSummary(
     /** How far the heart rate fell in the first and second minute after the stop. */
     val heartRateRecovery1MinBpm: Int? = null,
     val heartRateRecovery2MinBpm: Int? = null,
+    /**
+     * Version 9: the stretches the phone recorded while the watch was away, oldest first, at most
+     * [OpenLinkPhoneSegment.MAX_SEGMENTS]; empty on an older host and when there were none. A client
+     * reads them only if the device offered [OpenLinkRecordingFeature.PHONE_SEGMENTS].
+     */
+    val phoneSegments: List<OpenLinkPhoneSegment> = emptyList(),
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putIntegerArrayList(KEY_ZONE_SECONDS, ArrayList(zoneSeconds))
@@ -130,6 +155,13 @@ data class OpenLinkWorkoutSummary(
         putNullableDouble(KEY_TRIMP, trimp)
         putNullableInt(KEY_HRR_1, heartRateRecovery1MinBpm)
         putNullableInt(KEY_HRR_2, heartRateRecovery2MinBpm)
+        if (phoneSegments.isNotEmpty()) {
+            val v = OpenLinkPhoneSegment.valid(phoneSegments)
+            putLongArray(KEY_SEG_START, v.map { it.startMillis }.toLongArray())
+            putLongArray(KEY_SEG_END, v.map { it.endMillis }.toLongArray())
+            putIntArray(KEY_SEG_DISTANCE, v.map { it.distanceMeters ?: ABSENT }.toIntArray())
+            putIntArray(KEY_SEG_ASCENT, v.map { it.ascentMeters ?: ABSENT }.toIntArray())
+        }
     }
 
     companion object {
@@ -138,6 +170,28 @@ data class OpenLinkWorkoutSummary(
         private const val KEY_TRIMP = "trimp"
         private const val KEY_HRR_1 = "heartRateRecovery1MinBpm"
         private const val KEY_HRR_2 = "heartRateRecovery2MinBpm"
+        private const val KEY_SEG_START = "phoneSegmentStart"
+        private const val KEY_SEG_END = "phoneSegmentEnd"
+        private const val KEY_SEG_DISTANCE = "phoneSegmentDistance"
+        private const val KEY_SEG_ASCENT = "phoneSegmentAscent"
+        private const val ABSENT = Int.MIN_VALUE
+
+        private fun segments(bundle: Bundle): List<OpenLinkPhoneSegment> {
+            val starts = bundle.getLongArray(KEY_SEG_START) ?: return emptyList()
+            val ends = bundle.getLongArray(KEY_SEG_END) ?: return emptyList()
+            val distances = bundle.getIntArray(KEY_SEG_DISTANCE)
+            val ascents = bundle.getIntArray(KEY_SEG_ASCENT)
+            return OpenLinkPhoneSegment.valid(
+                starts.indices.take(OpenLinkPhoneSegment.MAX_SEGMENTS).mapNotNull { i ->
+                    val end = ends.getOrNull(i) ?: return@mapNotNull null
+                    OpenLinkPhoneSegment(
+                        starts[i], end,
+                        distances?.getOrNull(i)?.takeIf { it != ABSENT },
+                        ascents?.getOrNull(i)?.takeIf { it != ABSENT },
+                    )
+                },
+            )
+        }
 
         fun fromBundle(bundle: Bundle): OpenLinkWorkoutSummary = OpenLinkWorkoutSummary(
             zoneSeconds = bundle.getIntegerArrayList(KEY_ZONE_SECONDS).orEmpty(),
@@ -145,6 +199,7 @@ data class OpenLinkWorkoutSummary(
             trimp = bundle.getNullableDouble(KEY_TRIMP),
             heartRateRecovery1MinBpm = bundle.getNullableInt(KEY_HRR_1),
             heartRateRecovery2MinBpm = bundle.getNullableInt(KEY_HRR_2),
+            phoneSegments = segments(bundle),
         )
     }
 }
@@ -175,8 +230,15 @@ data class OpenLinkRecordingState(
      * This state as a peer that negotiated [version] may read it: a version 1 client reads a
      * phase it does not know as a failure, so to it a pause is still a recording.
      */
-    fun forVersion(version: Int): OpenLinkRecordingState =
-        if (phase == OpenLinkRecordingPhase.PAUSED && version < 2) copy(phase = OpenLinkRecordingPhase.RECORDING) else this
+    fun forVersion(version: Int): OpenLinkRecordingState {
+        var out = this
+        if (phase == OpenLinkRecordingPhase.PAUSED && version < 2) out = out.copy(phase = OpenLinkRecordingPhase.RECORDING)
+        // Version 9 data goes only to a peer that negotiated 9.
+        if (version < OpenLink.RECORDING_V9_VERSION && summary?.phoneSegments?.isNotEmpty() == true) {
+            out = out.copy(summary = summary.copy(phoneSegments = emptyList()))
+        }
+        return out
+    }
 
     override fun describeContents(): Int = 0
 
@@ -212,5 +274,33 @@ data class OpenLinkRecordingState(
 
         @JvmField
         val CREATOR: Parcelable.Creator<OpenLinkRecordingState> = parcelableCreator(::fromBundle) { arrayOfNulls(it) }
+    }
+}
+
+/**
+ * A stretch of a recorded workout that the phone recorded while the watch was away (version 9,
+ * [OpenLinkWorkoutSummary.phoneSegments]): the wearable's own session has a gap there, and the host
+ * filled it from the phone. The distance and the ascent are the phone's, null if it had none.
+ */
+data class OpenLinkPhoneSegment(
+    val startMillis: Long,
+    val endMillis: Long,
+    val distanceMeters: Int? = null,
+    val ascentMeters: Int? = null,
+) {
+    /** Whether this stretch is a real one: an end after the start, figures in range. */
+    val isValid: Boolean
+        get() = startMillis > 0 && endMillis > startMillis && endMillis - startMillis <= MAX_SPAN_MILLIS &&
+            (distanceMeters == null || distanceMeters in 0..OpenLinkLiveMetrics.MAX_DISTANCE_METERS) &&
+            (ascentMeters == null || ascentMeters in 0..MAX_ASCENT_METERS)
+
+    companion object {
+        const val MAX_SEGMENTS = 8
+        const val MAX_ASCENT_METERS = 20_000
+        private const val MAX_SPAN_MILLIS = OpenLinkLiveMetrics.MAX_ELAPSED_SECONDS * 1000L
+
+        /** The valid ones among [segments], by start, at most [MAX_SEGMENTS]. */
+        fun valid(segments: List<OpenLinkPhoneSegment>): List<OpenLinkPhoneSegment> =
+            segments.filter { it.isValid }.sortedBy { it.startMillis }.take(MAX_SEGMENTS)
     }
 }

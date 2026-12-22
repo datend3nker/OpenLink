@@ -37,7 +37,10 @@ import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
 import tech.mmarca.openlink.OpenLinkRunDynamics
 import tech.mmarca.openlink.OpenLinkPlans
+import tech.mmarca.openlink.OpenLinkRecordingFeature
 import tech.mmarca.openlink.OpenLinkSettings
+import tech.mmarca.openlink.OpenLinkSleepNights
+import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkSigners
 import tech.mmarca.openlink.OpenLinkState
 
@@ -84,6 +87,8 @@ class OpenLinkClient(
 
     /** Live figures of the app's recorded workouts (version 8). See [OpenLinkClientCore.recordingMetrics]. */
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = core.recordingMetrics
+    /** The answers to the morning sleep rating question (version 9). See [OpenLinkClientCore.sleepRatings]. */
+    val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = core.sleepRatings
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = core.liveBatches
     val dataWritten: SharedFlow<OpenLinkDataWritten> = core.dataWritten
     val profileExchangedAtMillis: StateFlow<Long> = core.profileExchangedAtMillis
@@ -100,6 +105,7 @@ class OpenLinkClient(
         override fun onRecordingStateChanged(state: OpenLinkRecordingState?) = post { core.events.onRecordingStateChanged(state ?: return@post) }
         override fun onRecordingMetrics(sessionId: String?, metrics: OpenLinkLiveMetrics?) =
             post { core.events.onRecordingMetrics(sessionId ?: return@post, metrics ?: return@post) }
+        override fun onSleepRating(epochDay: Long, rating: Int) = post { core.events.onSleepRating(epochDay, rating) }
         override fun onLiveSamples(batch: OpenLinkLiveBatch?) = post { core.events.onLiveSamples(batch ?: return@post) }
         override fun onDataWritten(written: OpenLinkDataWritten?) = post { core.events.onDataWritten(written ?: return@post) }
         override fun onSettingsChanged(settings: OpenLinkSettings?) = post { core.events.onSettingsChanged(settings ?: return@post) }
@@ -196,6 +202,15 @@ class OpenLinkClient(
     fun setProfile(profile: OpenLinkProfile) = call { core.setProfile(profile) }
     fun setSettings(settings: OpenLinkSettings) = call { core.setSettings(settings) }
     fun setPlans(plans: OpenLinkPlans) = call { core.setPlans(plans) }
+
+    /** Shares the resolved sleep nights (version 9, capability sleep). See [OpenLinkClientCore.setSleepNights]. */
+    fun setSleepNights(nights: OpenLinkSleepNights) = call { core.setSleepNights(nights) }
+
+    /** Asks for the morning sleep rating question on the host's wearable (version 9). See [OpenLinkClientCore.requestSleepRating]. */
+    fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt) = call { core.requestSleepRating(prompt) }
+
+    /** Whether the device offers [feature] (version 9 flags), to decide the shadow or phone GPS before starting. */
+    fun deviceOffers(deviceId: String?, feature: OpenLinkRecordingFeature): Boolean = core.deviceOffers(deviceId, feature)
 
     /**
      * Shares the app's elevation tiles with the host: every tile it holds, and how to open one
