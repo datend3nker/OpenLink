@@ -437,7 +437,7 @@ class OpenLinkClientCore(
         }
     }
 
-    /** The keys the host offers (version 7); empty without the grant or a host. A throw means the host is gone. */
+    /** The keys the host offers (version 8); empty without the grant or a host. A throw means the host is gone. */
     fun observationKeys(): List<OpenLinkObservationKey> {
         if (!granted(OpenLink.CAPABILITY_OBSERVATIONS)) return emptyList()
         return host?.getObservationKeys().orEmpty()

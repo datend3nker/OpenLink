@@ -208,7 +208,7 @@ class OpenLinkClientCoreTest {
 
     @Test
     fun `a stream recording's progress goes to a version 6 host, for a session the app holds, until it is stopped`() {
-        val host = FakeHost(trusted)
+        val host = FakeHost(trusted.copy(protocolVersion = 6))
         core.onConnected(host, NoListener)
         val progress = OpenLinkRecordingProgress("s1", atMillis = 100, phase = OpenLinkRecordingPhase.RECORDING, elapsedSeconds = 12, distanceMetres = 40.0)
 

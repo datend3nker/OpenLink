@@ -5,7 +5,7 @@ import android.os.Parcel
 import android.os.Parcelable
 
 /**
- * One timestamped value a host collected (version 7, capability [OpenLink.CAPABILITY_OBSERVATIONS]):
+ * One timestamped value a host collected (version 8, capability [OpenLink.CAPABILITY_OBSERVATIONS]):
  * a morning sleep rating, a flag that an alarm was set, later a stress window. The host collects,
  * the client computes. The meaning lives in [key], not in the contract: a new kind of
  * observation is a new key the host offers ([OpenLinkObservationKey]), never a new method.
