@@ -177,4 +177,18 @@ class OpenLinkFastingBinderTest {
         host.binder.setListener(listener)
         assertThat(listener.events).isEmpty()
     }
+
+    @Test
+    fun `an unacknowledged stop keeps an older plan out, an empty one passes`() {
+        val host = host(listen = false)
+        val plan = OpenLinkFastingPlan(listOf(OpenLinkFastingWindow(1, 2)))
+        host.publishFastingEvent(OpenLinkFastingEvent("s", OpenLinkFastingAction.STOP, 1_000))
+
+        host.binder.setFastingPlan(plan)
+        host.binder.setFastingPlan(OpenLinkFastingPlan.EMPTY)
+        host.binder.ackFastingEvents(mutableListOf("s"))
+        host.binder.setFastingPlan(plan)
+
+        assertThat(capabilities.plans).containsExactly(OpenLinkFastingPlan.EMPTY, plan).inOrder()
+    }
 }

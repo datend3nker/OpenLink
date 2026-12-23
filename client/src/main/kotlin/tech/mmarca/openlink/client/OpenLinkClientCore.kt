@@ -16,6 +16,7 @@ import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTile
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingAction
 import tech.mmarca.openlink.OpenLinkFastingEvent
 import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkHello
@@ -150,7 +151,7 @@ class OpenLinkClientCore(
     /**
      * What the person did with the fasting timer on the host's wearable (version 10); an id is not
      * repeated while it is among the last [MAX_FASTING_EVENTS]. A late collector gets the last ones replayed. Apply one, keep that by its id, then
-     * call [ackFastingEvent]: until then the host holds it and sends it again after a restart.
+     * call [ackFastingEvent], and only then send a new plan: until then the host holds it and sends it again after a restart.
      */
     val fastingEvents: SharedFlow<OpenLinkFastingEvent> = _fastingEvents.asSharedFlow()
     private val ackedFastingIds = linkedSetOf<String>()
@@ -701,15 +702,16 @@ class OpenLinkClientCore(
     private fun flushFasting() {
         if (!granted(OpenLink.CAPABILITY_FASTING)) return
         val host = host ?: return
-        val plan = fastingPlan
-        if (plan != null && !fastingPlanSent) {
-            host.setFastingPlan(plan)
-            fastingPlanSent = true
-        }
         // The host reads at most as many ids a call as it holds events.
         for (batch in pendingAcks.toList().chunked(MAX_FASTING_EVENTS)) {
             host.ackFastingEvents(batch)
             pendingAcks.removeAll(batch.toSet())
+        }
+        // After the acknowledgements: the host takes no plan while a stop is unacknowledged.
+        val plan = fastingPlan
+        if (plan != null && !fastingPlanSent) {
+            host.setFastingPlan(plan)
+            fastingPlanSent = true
         }
     }
 
@@ -849,6 +851,8 @@ class OpenLinkClientCore(
             if (valid.id in ackedFastingIds) {
                 ackFastingEvent(valid.id)
             } else if (_fastingEvents.replayCache.none { it.id == valid.id }) {
+                // The plan from before a stop is not sent again; the app sends one if it wants to.
+                if (valid.action == OpenLinkFastingAction.STOP) fastingPlan = null
                 _fastingEvents.tryEmit(valid)
             }
         }

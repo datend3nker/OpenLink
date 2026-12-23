@@ -18,6 +18,7 @@ import tech.mmarca.openlink.OpenLinkDataWritten
 import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingAction
 import tech.mmarca.openlink.OpenLinkFastingEvent
 import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkHello
@@ -287,8 +288,11 @@ class OpenLinkHost(
         }
 
         override fun setFastingPlan(plan: OpenLinkFastingPlan?) = gated(OpenLink.CAPABILITY_FASTING) { caller ->
-            val received = plan ?: OpenLinkFastingPlan.EMPTY
-            runCatching { capabilities.setFastingPlan(caller, received.valid()) }
+            val received = (plan ?: OpenLinkFastingPlan.EMPTY).valid()
+            // A stop no client has applied yet: a plan sent now was made without knowing of it.
+            val stopped = synchronized(fastingEvents) { fastingEvents.values.any { it.action == OpenLinkFastingAction.STOP } }
+            if (stopped && !received.isEmpty) return@gated
+            runCatching { capabilities.setFastingPlan(caller, received) }
                 .onFailure { Log.i(TAG, "the host app refused a fasting plan: ${it.javaClass.simpleName}") }
         }
 
@@ -401,7 +405,7 @@ class OpenLinkHost(
      * The person did [event] with the fasting timer on the wearable. It is held until a client
      * acknowledges it: sent now to every client with `fasting` at version 10, and again to each
      * that registers a listener or gains the grant. False if it is not valid, or its id is held
-     * or was acknowledged in this run. The host app persists it before this call, gives it back
+     * or is among the last [MAX_ACKNOWLEDGED_KEPT] acknowledged in this run. The host app persists it before this call, gives it back
      * with [restoreFastingEvents] after a restart, and deletes it on
      * [OpenLinkHostCapabilities.fastingEventsAcknowledged]. At most [MAX_FASTING_EVENTS] are
      * held; the oldest by time goes first.
@@ -448,7 +452,7 @@ class OpenLinkHost(
             fastingEvents.remove(it)
             acknowledged.add(it)
         }
-        while (acknowledged.size > MAX_FASTING_EVENTS) acknowledged.remove(acknowledged.first())
+        while (acknowledged.size > MAX_ACKNOWLEDGED_KEPT) acknowledged.remove(acknowledged.first())
     }
 
     private fun sendFastingEvents(packageName: String) {
@@ -684,7 +688,10 @@ class OpenLinkHost(
 
         const val MAX_RATINGS_KEPT = 32
 
-        /** Unacknowledged fasting events held, and acknowledged ids remembered. */
+        /** Unacknowledged fasting events held. */
         const val MAX_FASTING_EVENTS = 32
+
+        /** Acknowledged ids remembered, so a wearable that sends one again opens nothing. */
+        const val MAX_ACKNOWLEDGED_KEPT = 256
     }
 }

@@ -165,7 +165,8 @@ interface OpenLinkHostCapabilities {
 
     /**
      * These events made room for newer ones, unacknowledged: delete them from what the host app
-     * keeps for [OpenLinkHost.restoreFastingEvents].
+     * keeps for [OpenLinkHost.restoreFastingEvents]. A wearable may send a dropped one again:
+     * keep the storing and deleting of one id in order.
      */
     fun fastingEventsDropped(ids: List<String>) = Unit
 }

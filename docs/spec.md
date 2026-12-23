@@ -405,7 +405,9 @@ an action it does not know.
   deletes them on `fastingEventsAcknowledged` before returning; if that throws, the event stays
   held for another acknowledgement. After a restart the library no longer knows which
   ids were acknowledged, so a host app whose wearable may send an event again keeps those too.
-- After acting on an event the client sends a new plan; the event itself changes nothing on the
+- While a `STOP` is unacknowledged the host ignores a plan that is not empty, and the client library
+  forgets its cached plan when it hears one: a plan from before the stop cannot restart the timer.
+- After acting on an event the client acknowledges it, then sends a new plan; the event itself changes nothing on the
   phone's side of the host.
 
 **Compatibility.** An old client (9) never asks for `fasting` and hears no `onFastingEvent`. A new

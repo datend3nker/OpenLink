@@ -1244,4 +1244,17 @@ class OpenLinkClientCoreTest {
 
         assertThat(host.sentFastingPlans).containsExactly(plan, plan, plan, plan)
     }
+
+    @Test
+    fun `the plan from before a stop is not sent again`() {
+        val host = FakeHost(trusted)
+        core.onConnected(host, NoListener)
+        core.setFastingPlan(tech.mmarca.openlink.OpenLinkFastingPlan(waterReminderMillis = listOf(1)))
+        core.events.onFastingEvent(tech.mmarca.openlink.OpenLinkFastingEvent("s", tech.mmarca.openlink.OpenLinkFastingAction.STOP, 1_000))
+
+        core.onDisconnected()
+        core.onConnected(host, NoListener)
+
+        assertThat(host.sentFastingPlans).hasSize(1)
+    }
 }
