@@ -24,7 +24,7 @@ data class OpenLinkPlan(val name: String, val goal: String, val exerciseType: In
 }
 
 /**
- * The plans a client shares with the host (version 6, capability `plans`), client to host: all
+ * The plans a client shares with the host (version 7, capability `plans`), client to host: all
  * of them, so a list replaces what the client said before and an empty one removes them. At
  * most [MAX_PLANS]; a plan that does not fit [OpenLinkPlan.isValid] is dropped by [valid] on
  * both sides, as are plans past the limit and a second plan with a name already taken.

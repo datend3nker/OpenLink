@@ -46,18 +46,18 @@ oneway interface IOpenLinkListener {
      */
     void onElevationTilesChanged(in OpenLinkElevationTiles tiles);
 
-    // version 8. Appended last; the host sends it only to the client that owns the session and
-    // negotiated version 8.
+    // version 9. Appended last; the host sends it only to the client that owns the session and
+    // negotiated version 9.
     /**
      * The live figures of a recorded workout the caller started (capability recording), a few a
      * minute while it runs; never a record, never logged.
      */
     void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);
-    // version 9. Appended last; capability sleep. The person answered the sleep rating question of
+    // version 10. Appended last; capability sleep. The person answered the sleep rating question of
     // the night epochDay (a local date's day number) with rating 1 to 5, on the wearable or the
     // phone: the first answer is the one, so a night is reported once.
     void onSleepRating(long epochDay, int rating);
-    // version 10. Appended last; capability fasting. What the person did with the fasting timer on
+    // version 11. Appended last; capability fasting. What the person did with the fasting timer on
     // the wearable. Sent again on every new listener until acknowledged (ackFastingEvents).
     void onFastingEvent(in OpenLinkFastingEvent event);
 }

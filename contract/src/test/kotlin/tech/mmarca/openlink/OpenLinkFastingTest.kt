@@ -28,10 +28,10 @@ class OpenLinkFastingTest {
     private fun window(startHour: Long, hours: Long = 16) = OpenLinkFastingWindow(startHour * hour, (startHour + hours) * hour)
 
     @Test
-    fun `the protocol is 10 and fasting starts at 10`() {
-        assertThat(OpenLink.PROTOCOL_VERSION).isEqualTo(10)
-        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 9)).doesNotContain(OpenLink.CAPABILITY_FASTING)
-        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 10)).contains(OpenLink.CAPABILITY_FASTING)
+    fun `the protocol is 11 and fasting starts at 11`() {
+        assertThat(OpenLink.PROTOCOL_VERSION).isEqualTo(11)
+        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 10)).doesNotContain(OpenLink.CAPABILITY_FASTING)
+        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 11)).contains(OpenLink.CAPABILITY_FASTING)
     }
 
     @Test

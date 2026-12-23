@@ -14,6 +14,7 @@ import tech.mmarca.openlink.OpenLinkSettings;
 import tech.mmarca.openlink.OpenLinkElevationTiles;
 import tech.mmarca.openlink.OpenLinkRunDynamics;
 import tech.mmarca.openlink.OpenLinkEcgRecording;
+import tech.mmarca.openlink.OpenLinkRecordingProgress;
 import tech.mmarca.openlink.OpenLinkPlans;
 import tech.mmarca.openlink.OpenLinkObservation;
 import tech.mmarca.openlink.OpenLinkObservationKey;
@@ -72,27 +73,30 @@ interface IOpenLinkHost {
     // ecg, version 5 (appended last). The ECGs recorded after sinceMillis, oldest first, a page
     // of at most OpenLinkEcgRecording.MAX_SAMPLES_PER_ANSWER samples; empty at the end.
     List<OpenLinkEcgRecording> getEcgRecordings(long sinceMillis);
-    // plans, version 6 (appended last). Every plan the caller shares; they replace what it shared
+    // progress, version 6 (appended last). Where a STREAM recording the caller owns stands,
+    // about once a second, for the host to show on the session's wearable; under recording.
+    oneway void setRecordingProgress(in OpenLinkRecordingProgress progress);
+    // plans, version 7 (appended last). Every plan the caller shares; they replace what it shared
     // before, and an empty list removes them.
     oneway void setPlans(in OpenLinkPlans plans);
-    // observations, version 7 (appended last). The keys the host offers, at most
+    // observations, version 8 (appended last). The keys the host offers, at most
     // OpenLinkObservation.MAX_KEYS; and the observations of one key (all keys when null) after
     // sinceMillis, oldest first, a page of at most OpenLinkObservation.MAX_PER_ANSWER; empty at the end.
     List<OpenLinkObservationKey> getObservationKeys();
     List<OpenLinkObservation> getObservations(String key, long sinceMillis);
-    // lap, version 8 (appended last). A lap of the recorded workout (or the next step of its plan),
+    // lap, version 9 (appended last). A lap of the recorded workout (or the next step of its plan),
     // for a device that offers OpenLinkRecordingFeature.LAP; the owner's session only.
     oneway void lapRecording(String sessionId);
-    // sleep, version 9 (appended last; capability sleep). The caller's resolved nights; they
+    // sleep, version 10 (appended last; capability sleep). The caller's resolved nights; they
     // replace what it shared before, and an empty list removes them.
     oneway void setSleepNights(in OpenLinkSleepNights nights);
-    // sleep, version 9. The caller has computed the night prompt.epochDay and asks the host to put
+    // sleep, version 10. The caller has computed the night prompt.epochDay and asks the host to put
     // the morning question on its wearable. The answer is onSleepRating, once per epochDay.
     oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
-    // fasting, version 10 (appended last; capability fasting). The caller's current and coming
+    // fasting, version 11 (appended last; capability fasting). The caller's current and coming
     // fasts; they replace what it shared before, and an empty plan clears them.
     oneway void setFastingPlan(in OpenLinkFastingPlan plan);
-    // fasting, version 10. The caller has applied and kept these events (onFastingEvent); the host
+    // fasting, version 11. The caller has applied and kept these events (onFastingEvent); the host
     // forgets them.
     oneway void ackFastingEvents(in List<String> ids);
 }

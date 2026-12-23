@@ -39,6 +39,7 @@ import tech.mmarca.openlink.OpenLinkPlans
 import tech.mmarca.openlink.OpenLinkSettings
 import tech.mmarca.openlink.OpenLinkState
 import tech.mmarca.openlink.OpenLinkTrust
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OpenLinkClientCoreTest {
@@ -99,6 +100,7 @@ class OpenLinkClientCoreTest {
             calls += "ecg:$sinceMillis"
             return OpenLinkEcgRecording.page(ecgs, sinceMillis).toMutableList()
         }
+        override fun setRecordingProgress(progress: OpenLinkRecordingProgress?) { calls += "progress:${progress?.sessionId}@${progress?.elapsedSeconds}" }
         var offeredKeys = emptyList<OpenLinkObservationKey>()
         var observations = emptyList<OpenLinkObservation>()
         override fun getObservationKeys(): MutableList<OpenLinkObservationKey> = offeredKeys.toMutableList()
@@ -175,9 +177,9 @@ class OpenLinkClientCoreTest {
     }
 
     @Test
-    fun `a version 7 host gets no lap, even if its device claims the feature`() {
-        val v7 = trusted.copy(protocolVersion = 7)
-        val host = lapHost(setOf(tech.mmarca.openlink.OpenLinkRecordingFeature.LAP), v7)
+    fun `a version 8 host gets no lap, even if its device claims the feature`() {
+        val v8 = trusted.copy(protocolVersion = 8)
+        val host = lapHost(setOf(tech.mmarca.openlink.OpenLinkRecordingFeature.LAP), v8)
         core.onConnected(host, NoListener)
         core.startRecording(record())
 
@@ -202,6 +204,31 @@ class OpenLinkClientCoreTest {
         // An implausible figure is dropped, not clamped.
         assertThat(heard[1].metrics.heartRateBpm).isNull()
         job.cancel()
+    }
+
+    @Test
+    fun `a stream recording's progress goes to a version 6 host, for a session the app holds, until it is stopped`() {
+        val host = FakeHost(trusted.copy(protocolVersion = 6))
+        core.onConnected(host, NoListener)
+        val progress = OpenLinkRecordingProgress("s1", atMillis = 100, phase = OpenLinkRecordingPhase.RECORDING, elapsedSeconds = 12, distanceMetres = 40.0)
+
+        assertThat(core.setRecordingProgress(progress)).isFalse()
+        core.startRecording(OpenLinkRecordingRequest("s1"))
+        assertThat(core.setRecordingProgress(progress)).isTrue()
+        core.stopRecording("s1")
+        assertThat(core.setRecordingProgress(progress.copy(elapsedSeconds = 13))).isFalse()
+
+        assertThat(host.calls.filter { it.startsWith("progress") }).containsExactly("progress:s1@12")
+    }
+
+    @Test
+    fun `a host on version 5 is sent no progress`() {
+        val host = FakeHost(trusted.copy(protocolVersion = 5))
+        core.onConnected(host, NoListener)
+        core.startRecording(OpenLinkRecordingRequest("s1"))
+
+        assertThat(core.setRecordingProgress(OpenLinkRecordingProgress("s1", 100, OpenLinkRecordingPhase.RECORDING, 12))).isFalse()
+        assertThat(host.calls.none { it.startsWith("progress") }).isTrue()
     }
 
     @Test
@@ -245,7 +272,7 @@ class OpenLinkClientCoreTest {
         assertThat(core.observations(null, sinceMillis = 4_000).map { it.key }.take(3))
             .containsExactly("sleep.rating", "sleep.alarm_set", "sleep.rating").inOrder()
 
-        val v5 = FakeHost(trusted.copy(protocolVersion = 6, grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_OBSERVATIONS))
+        val v5 = FakeHost(trusted.copy(protocolVersion = 7, grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_OBSERVATIONS))
             .apply { observations = rows; offeredKeys = listOf(OpenLinkObservationKey("sleep.rating")) }
         core.onConnected(v5, NoListener)
         assertThat(core.observationKeys()).isEmpty()
@@ -1109,7 +1136,7 @@ class OpenLinkClientCoreTest {
         core.events.onStateChanged(trusted)
 
         assertThat(host.sentPlans.map { p -> p.plans.map { it.name } }).containsExactly(listOf("New"))
-        core.events.onStateChanged(trusted.copy(protocolVersion = 6))
+        core.events.onStateChanged(trusted.copy(protocolVersion = 7))
         assertThat(host.sentPlans).hasSize(1)
     }
 
@@ -1153,8 +1180,8 @@ class OpenLinkClientCoreTest {
     }
 
     @Test
-    fun `a host older than 9 gets no sleep call, and the rating answer is reported once per night`() {
-        val old = FakeHost(trusted.copy(protocolVersion = 8, grantedCapabilities = OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 8)))
+    fun `a host older than 10 gets no sleep call, and the rating answer is reported once per night`() {
+        val old = FakeHost(trusted.copy(protocolVersion = 9, grantedCapabilities = OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 9)))
         core.onConnected(old, NoListener)
         core.setSleepNights(tech.mmarca.openlink.OpenLinkSleepNights(listOf(tech.mmarca.openlink.OpenLinkSleepNight(19_000, asleepMinutes = 420))))
         assertThat(core.requestSleepRating(tech.mmarca.openlink.OpenLinkSleepRatingPrompt(19_000))).isFalse()

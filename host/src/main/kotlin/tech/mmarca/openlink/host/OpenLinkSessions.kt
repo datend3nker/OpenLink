@@ -487,7 +487,7 @@ class OpenLinkSessions(
                     it.trimp?.toString().orEmpty(),
                     it.heartRateRecovery1MinBpm?.toString().orEmpty(),
                     it.heartRateRecovery2MinBpm?.toString().orEmpty(),
-                    // version 9: "start,end,distance,ascent" per segment, "|" between, empty fields for null
+                    // version 10: "start,end,distance,ascent" per segment, "|" between, empty fields for null
                     it.phoneSegments.take(OpenLinkPhoneSegment.MAX_SEGMENTS).joinToString("|") { seg ->
                         listOf(seg.startMillis, seg.endMillis, seg.distanceMeters?.toString().orEmpty(), seg.ascentMeters?.toString().orEmpty()).joinToString(",")
                     },
@@ -509,7 +509,7 @@ class OpenLinkSessions(
 
         private fun decodeSummary(text: String): OpenLinkWorkoutSummary? {
             val parts = text.split(';')
-            // Five fields before version 9, a sixth (the phone segments) from it: both are read.
+            // Five fields before version 10, a sixth (the phone segments) from it: both are read.
             if (parts.size != 5 && parts.size != 6) return null
             fun ints(list: String) = if (list.isEmpty()) emptyList() else list.split(',').mapNotNull(String::toIntOrNull)
             return OpenLinkWorkoutSummary(

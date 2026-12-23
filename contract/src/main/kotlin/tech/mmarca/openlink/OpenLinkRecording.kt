@@ -30,27 +30,27 @@ data class OpenLinkRecordingRequest(
      */
     val goal: String? = null,
     /**
-     * Version 8: the user's maximum heart rate, which the wearable computes its zones from when
+     * Version 9: the user's maximum heart rate, which the wearable computes its zones from when
      * [zoneBounds] is empty. Null: the wearable uses what it has. Only 30..250 counts.
      */
     val maxHeartRateBpm: Int? = null,
     /**
-     * Version 8: the lowest heart rate of each zone, zone 1 first, as the client counts them, so
+     * Version 9: the lowest heart rate of each zone, zone 1 first, as the client counts them, so
      * the zone a wearable shows is the zone the client shows. Strictly rising, each 30..250, at
      * most [MAX_ZONES]; anything else is no bounds at all.
      */
     val zoneBounds: List<Int> = emptyList(),
-    /** Version 8: the units the wearable shows its figures in; null: its own. */
+    /** Version 9: the units the wearable shows its figures in; null: its own. */
     val units: OpenLinkUnits? = null,
     /**
-     * Version 9: where the workout takes its position from. [OpenLinkGpsSource.PHONE] only if the
+     * Version 10: where the workout takes its position from. [OpenLinkGpsSource.PHONE] only if the
      * device offered [OpenLinkRecordingFeature.PHONE_GPS]; a host without it records with the
      * watch's GPS, whatever is asked. Default [OpenLinkGpsSource.WATCH], which is also what an
      * older client means.
      */
     val gpsSource: OpenLinkGpsSource = OpenLinkGpsSource.WATCH,
     /**
-     * Version 9: the reference to run against, only for a device that offered
+     * Version 10: the reference to run against, only for a device that offered
      * [OpenLinkRecordingFeature.SHADOW]. [OpenLinkShadow.valid] decides: one that does not fit is
      * no shadow, and the workout runs as it would without.
      */
@@ -143,7 +143,7 @@ data class OpenLinkWorkoutSummary(
     val heartRateRecovery1MinBpm: Int? = null,
     val heartRateRecovery2MinBpm: Int? = null,
     /**
-     * Version 9: the stretches the phone recorded while the watch was away, oldest first, at most
+     * Version 10: the stretches the phone recorded while the watch was away, oldest first, at most
      * [OpenLinkPhoneSegment.MAX_SEGMENTS]; empty on an older host and when there were none. A client
      * reads them only if the device offered [OpenLinkRecordingFeature.PHONE_SEGMENTS].
      */
@@ -233,8 +233,8 @@ data class OpenLinkRecordingState(
     fun forVersion(version: Int): OpenLinkRecordingState {
         var out = this
         if (phase == OpenLinkRecordingPhase.PAUSED && version < 2) out = out.copy(phase = OpenLinkRecordingPhase.RECORDING)
-        // Version 9 data goes only to a peer that negotiated 9.
-        if (version < OpenLink.RECORDING_V9_VERSION && summary?.phoneSegments?.isNotEmpty() == true) {
+        // Version 10 data goes only to a peer that negotiated 10.
+        if (version < OpenLink.RECORDING_V10_VERSION && summary?.phoneSegments?.isNotEmpty() == true) {
             out = out.copy(summary = summary.copy(phoneSegments = emptyList()))
         }
         return out
@@ -278,7 +278,7 @@ data class OpenLinkRecordingState(
 }
 
 /**
- * A stretch of a recorded workout that the phone recorded while the watch was away (version 9,
+ * A stretch of a recorded workout that the phone recorded while the watch was away (version 10,
  * [OpenLinkWorkoutSummary.phoneSegments]): the wearable's own session has a gap there, and the host
  * filled it from the phone. The distance and the ascent are the phone's, null if it had none.
  */

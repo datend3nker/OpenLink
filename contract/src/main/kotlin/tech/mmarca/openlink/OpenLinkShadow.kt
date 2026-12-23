@@ -3,7 +3,7 @@ package tech.mmarca.openlink
 import android.os.Bundle
 
 /**
- * The reference of a shadow training (version 9, "Schattentraining"): a compact copy of an
+ * The reference of a shadow training (version 10, "Schattentraining"): a compact copy of an
  * earlier workout on the same route, which the wearable runs against and shows how far ahead or
  * behind it is. Carried in [OpenLinkRecordingRequest.shadow]; the device offers
  * [OpenLinkRecordingFeature.SHADOW].

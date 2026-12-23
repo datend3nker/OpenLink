@@ -34,6 +34,7 @@ import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkObservation
 import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
@@ -87,11 +88,11 @@ class OpenLinkClient(
     val hostProfile: StateFlow<OpenLinkProfile?> = core.hostProfile
     val recordingStates: SharedFlow<OpenLinkRecordingState> = core.recordingStates
 
-    /** Live figures of the app's recorded workouts (version 8). See [OpenLinkClientCore.recordingMetrics]. */
+    /** Live figures of the app's recorded workouts (version 9). See [OpenLinkClientCore.recordingMetrics]. */
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = core.recordingMetrics
-    /** The answers to the morning sleep rating question (version 9). See [OpenLinkClientCore.sleepRatings]. */
+    /** The answers to the morning sleep rating question (version 10). See [OpenLinkClientCore.sleepRatings]. */
     val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = core.sleepRatings
-    /** What the person did with the fasting timer on the wearable (version 10). See [OpenLinkClientCore.fastingEvents]. */
+    /** What the person did with the fasting timer on the wearable (version 11). See [OpenLinkClientCore.fastingEvents]. */
     val fastingEvents: SharedFlow<OpenLinkFastingEvent> = core.fastingEvents
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = core.liveBatches
     val dataWritten: SharedFlow<OpenLinkDataWritten> = core.dataWritten
@@ -208,16 +209,16 @@ class OpenLinkClient(
     fun setSettings(settings: OpenLinkSettings) = call { core.setSettings(settings) }
     fun setPlans(plans: OpenLinkPlans) = call { core.setPlans(plans) }
 
-    /** Shares the resolved sleep nights (version 9, capability sleep). See [OpenLinkClientCore.setSleepNights]. */
+    /** Shares the resolved sleep nights (version 10, capability sleep). See [OpenLinkClientCore.setSleepNights]. */
     fun setSleepNights(nights: OpenLinkSleepNights) = call { core.setSleepNights(nights) }
 
-    /** Asks for the morning sleep rating question on the host's wearable (version 9). See [OpenLinkClientCore.requestSleepRating]. */
+    /** Asks for the morning sleep rating question on the host's wearable (version 10). See [OpenLinkClientCore.requestSleepRating]. */
     fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt) = call { core.requestSleepRating(prompt) }
 
-    /** Whether the device offers [feature] (version 9 flags), to decide the shadow or phone GPS before starting. */
+    /** Whether the device offers [feature] (version 10 flags), to decide the shadow or phone GPS before starting. */
     fun deviceOffers(deviceId: String?, feature: OpenLinkRecordingFeature): Boolean = core.deviceOffers(deviceId, feature)
 
-    /** Shares the fasting plan (version 10, capability fasting). See [OpenLinkClientCore.setFastingPlan]. */
+    /** Shares the fasting plan (version 11, capability fasting). See [OpenLinkClientCore.setFastingPlan]. */
     fun setFastingPlan(plan: OpenLinkFastingPlan) = call { core.setFastingPlan(plan) }
 
     /** The app has applied and kept a fasting event. See [OpenLinkClientCore.ackFastingEvent]. */
@@ -234,6 +235,9 @@ class OpenLinkClient(
     fun stopRecording(sessionId: String) = call { core.stopRecording(sessionId) }
     fun pauseRecording(sessionId: String) = call { core.pauseRecording(sessionId) }
     fun resumeRecording(sessionId: String) = call { core.resumeRecording(sessionId) }
+
+    /** Where one of the app's `STREAM` recordings stands (version 6), for the host to show on its wearable; see [OpenLinkClientCore.setRecordingProgress]. */
+    fun setRecordingProgress(progress: OpenLinkRecordingProgress) = call { core.setRecordingProgress(progress) }
 
     /** A lap (or the next plan step) of a recorded workout; only if the device offered LAP. See [OpenLinkClientCore.lapRecording]. */
     fun lapRecording(sessionId: String) = call { core.lapRecording(sessionId) }
@@ -266,7 +270,7 @@ class OpenLinkClient(
         }
     }
 
-    /** The keys of observation the host offers (version 7); empty without the grant, a host, or when the call failed. */
+    /** The keys of observation the host offers (version 8); empty without the grant, a host, or when the call failed. */
     suspend fun observationKeys(): List<OpenLinkObservationKey> = withContext(serial) {
         runCatching { core.observationKeys() }.getOrElse {
             Log.w(TAG, "host call failed", it)
@@ -276,7 +280,7 @@ class OpenLinkClient(
     }
 
     /**
-     * The observations of [key] (every key when null) after [sinceMillis] (version 7), oldest
+     * The observations of [key] (every key when null) after [sinceMillis] (version 8), oldest
      * first; empty without the grant, a host, or when the call failed. Keep the newest `atMillis`
      * as the next cursor. No write is announced: read them when they are needed, as when a
      * sleep is scored.

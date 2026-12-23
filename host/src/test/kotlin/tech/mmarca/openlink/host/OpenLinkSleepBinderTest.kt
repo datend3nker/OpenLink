@@ -14,7 +14,7 @@ import tech.mmarca.openlink.OpenLinkSleepNights
 import tech.mmarca.openlink.OpenLinkSleepRatingPrompt
 import tech.mmarca.openlink.OpenLinkState
 
-/** The version 9 sleep calls through the host's binder, as a client's call lands in the host app. */
+/** The version 10 sleep calls through the host's binder, as a client's call lands in the host app. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OpenLinkSleepBinderTest {
@@ -76,7 +76,7 @@ class OpenLinkSleepBinderTest {
 
     @Test
     fun `nights arrive checked, newest 14 of them`() {
-        val host = host(9)
+        val host = host(10)
 
         host.binder.setSleepNights(OpenLinkSleepNights((19_000L..19_020L).map { night(it) } + night(-5)))
 
@@ -85,8 +85,8 @@ class OpenLinkSleepBinderTest {
     }
 
     @Test
-    fun `a client at version 8 cannot reach the sleep calls`() {
-        val host = host(8)
+    fun `a client at version 9 cannot reach the sleep calls`() {
+        val host = host(9)
 
         host.binder.setSleepNights(OpenLinkSleepNights(listOf(night(19_000))))
         host.binder.requestSleepRating(OpenLinkSleepRatingPrompt(19_000, 80, 420))
@@ -97,7 +97,7 @@ class OpenLinkSleepBinderTest {
 
     @Test
     fun `a client without the grant reaches nothing`() {
-        val host = host(9, grants = setOf(OpenLink.CAPABILITY_PLANS))
+        val host = host(10, grants = setOf(OpenLink.CAPABILITY_PLANS))
 
         host.binder.setSleepNights(OpenLinkSleepNights(listOf(night(19_000))))
 
@@ -106,7 +106,7 @@ class OpenLinkSleepBinderTest {
 
     @Test
     fun `a prompt out of range is dropped, one in range reaches the app with its figures checked`() {
-        val host = host(9)
+        val host = host(10)
 
         host.binder.requestSleepRating(OpenLinkSleepRatingPrompt(-1, 80, 420))
         host.binder.requestSleepRating(OpenLinkSleepRatingPrompt(19_000, 180, 420))
@@ -116,7 +116,7 @@ class OpenLinkSleepBinderTest {
 
     @Test
     fun `the first answer for a night wins, the second is dropped, a later prompt is answered at once`() {
-        val host = host(9)
+        val host = host(10)
 
         assertThat(host.publishSleepRating(19_000, 4)).isTrue()
         assertThat(host.publishSleepRating(19_000, 2)).isFalse()
@@ -128,8 +128,8 @@ class OpenLinkSleepBinderTest {
     }
 
     @Test
-    fun `an answer reaches only a client at version 9 with the grant`() {
-        val old = host(8, grants = setOf(OpenLink.CAPABILITY_SLEEP))
+    fun `an answer reaches only a client at version 10 with the grant`() {
+        val old = host(9, grants = setOf(OpenLink.CAPABILITY_SLEEP))
 
         old.publishSleepRating(19_000, 3)
 
@@ -138,7 +138,7 @@ class OpenLinkSleepBinderTest {
 
     @Test
     fun `answers keep the newest 32 nights whatever the order, and a restored answer holds`() {
-        val host = host(9)
+        val host = host(10)
         host.restoreSleepRatings(mapOf(19_000L to 5))
         (19_001L..19_040L).forEach { host.publishSleepRating(it, 3) }
 

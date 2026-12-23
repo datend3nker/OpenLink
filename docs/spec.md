@@ -1,9 +1,9 @@
 # OpenLink: the control channel between OpenVitals and OpenWatch
 
-Version 8, draft. Health data travels through Health Connect. OpenLink carries what Health
+Version 11, draft. Health data travels through Health Connect. OpenLink carries what Health
 Connect cannot: a body profile, the user's goals and limits, the state of paired devices, a
 request to start or stop a recording on a wearable, the live samples a recording needs
-while it runs, the elevation tiles one app holds that the other corrects altitudes with, a
+while it runs, where a recording stands for a wearable to show it, the elevation tiles one app holds that the other corrects altitudes with, a
 run's dynamics, the ECGs a watch recorded, and the timestamped values a host collects. It is an
 Android IPC contract: a bound service with an AIDL interface, a trust store on the host, and
 a consent screen. No network, no account, no server.
@@ -190,17 +190,19 @@ interface IOpenLinkHost {
     List<OpenLinkRunDynamics> getRunDynamics(long sinceMillis);
     // ecg, version 5 (appended last)
     List<OpenLinkEcgRecording> getEcgRecordings(long sinceMillis);
-    // plans, version 6 (appended last)
+    // progress, version 6 (appended last), under recording
+    oneway void setRecordingProgress(in OpenLinkRecordingProgress progress);
+    // plans, version 7 (appended last)
     oneway void setPlans(in OpenLinkPlans plans);
-    // observations, version 7 (appended last)
+    // observations, version 8 (appended last)
     List<OpenLinkObservationKey> getObservationKeys();
     List<OpenLinkObservation> getObservations(String key, long sinceMillis);   // key null: all keys
-    // recording, version 8 (appended last)
+    // recording, version 9 (appended last)
     oneway void lapRecording(String sessionId);
-    // sleep, version 9 (appended last)
+    // sleep, version 10 (appended last)
     oneway void setSleepNights(in OpenLinkSleepNights nights);
     oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
-    // fasting, version 10 (appended last)
+    // fasting, version 11 (appended last)
     oneway void setFastingPlan(in OpenLinkFastingPlan plan);
     oneway void ackFastingEvents(in List<String> ids);
 }
@@ -217,11 +219,11 @@ oneway interface IOpenLinkListener {
     void onSettingsChanged(in OpenLinkSettings settings);              // capability settings
     // version 4 (appended last), sent only to a client that negotiated version 4
     void onElevationTilesChanged(in OpenLinkElevationTiles tiles);     // capability elevation
-    // version 8 (appended last), sent only to the client that owns the session and negotiated version 8
+    // version 9 (appended last), sent only to the client that owns the session and negotiated version 9
     void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);   // capability recording
-    // version 9 (appended last), sent only to a client that negotiated version 9
-    void onSleepRating(long epochDay, int rating);                     // capability sleep
     // version 10 (appended last), sent only to a client that negotiated version 10
+    void onSleepRating(long epochDay, int rating);                     // capability sleep
+    // version 11 (appended last), sent only to a client that negotiated version 11
     void onFastingEvent(in OpenLinkFastingEvent event);               // capability fasting
 }
 ```
@@ -255,7 +257,7 @@ so an old client never crashes against a stricter host.
 
 ### Live figures of a recorded workout
 
-From version 8 a host whose device offers the recording feature `LIVE_METRICS` may push the live
+From version 9 a host whose device offers the recording feature `LIVE_METRICS` may push the live
 figures of a `RECORD` workout with `onRecordingMetrics(sessionId, metrics)`, a few a minute while it
 runs. `OpenLinkLiveMetrics` carries `elapsedSeconds` (a pause not counted), `heartRateBpm`, `zone`
 (1 to 5), `distanceMeters`, `speedDmPerSecond` (decimetres a second), `altitudeMeters`, `stepIndex`
@@ -264,19 +266,19 @@ clock). Every figure but `atMillis` is nullable: null is a figure the device doe
 zero. A reader drops a figure out of range (it does not clamp it) and a message with no figure.
 
 - The host sends them only to the client that owns the recording session, trusted with the
-  `recording` capability and speaking version 8. No other client hears them, and nothing else
+  `recording` capability and speaking version 9. No other client hears them, and nothing else
   carries them: they are never a Health Connect record, never logged, and not kept after the
   session ends.
 - `lapRecording(sessionId)` asks the device for a lap, or the next step of its plan. The host
   hands it on only for a recorded workout the caller owns that is not being stopped, and the
-  client library sends it only when the host speaks version 8 and the session's device offers
+  client library sends it only when the host speaks version 9 and the session's device offers
   `LAP`. It is a moment, not a state: it is not kept for a reconnect.
 - A new enum name in `recordingFeatures` is skipped by a reader that does not know it, so an older
   client sees the device without the feature.
 
-### Version 9
+### Version 10
 
-One bump, five additions, all appended; nothing of version 8 changes. A capability and a recording
+One bump, five additions, all appended; nothing of version 9 changes. A capability and a recording
 feature are each negotiated as before: the host answers `min(client, host)`, and `usableAt` drops a
 capability the version does not carry.
 
@@ -305,13 +307,13 @@ is a list of `OpenLinkPhoneSegment`: `startMillis`, `endMillis` (after the start
 one `MAX_ELAPSED_SECONDS`), and nullable `distanceMeters` and `ascentMeters` (0 to 20000): stretches
 the phone recorded while the watch was away. At most 8, oldest first; invalid ones dropped. Empty
 from an older host and when there were none; the host library clears them (and the shadow figures of
-the live metrics) for a client that negotiated 8, and keeps them with a finished workout across a
+the live metrics) for a client that negotiated 10, and keeps them with a finished workout across a
 restart. A client reads them only if the device offered the
-recording feature `PHONE_SEGMENTS`; a version 8 client ignores the keys.
+recording feature `PHONE_SEGMENTS`; a version 9 client ignores the keys.
 
 **GPS from the phone (`PHONE_GPS`).** The start request has `gpsSource`: `WATCH` (the default, and
 what an older client means) or `PHONE`. The client library sends `PHONE` only if the device offered
-`PHONE_GPS` (and the host speaks 9); otherwise it sends the request with `WATCH`, and the workout
+`PHONE_GPS` (and the host speaks 10); otherwise it sends the request with `WATCH`, and the workout
 runs on the watch's GPS. A client can ask `deviceOffers(deviceId, PHONE_GPS)` first to tell the person.
 
 **Shadow training (`SHADOW`).** The start request may carry `shadow`, an `OpenLinkShadow`: the
@@ -344,7 +346,7 @@ exposes calls the client makes while events flow to the client through the liste
 having computed the night, calls `requestSleepRating(OpenLinkSleepRatingPrompt(epochDay, score?,
 asleepMinutes?))` (score 0 to 100); the host shows the question "how did you sleep?" (1 to 5) on the
 wearable, with its own words, and when the person answers, on the wearable or on the phone, tells
-every client with `sleep` at version 9 `onSleepRating(epochDay, rating)`. The answer to a night is
+every client with `sleep` at version 10 `onSleepRating(epochDay, rating)`. The answer to a night is
 **taken once**: the first answer for an `epochDay` wins, wherever given; a second is dropped. The host
 library keeps the last 32 nights' answers (`OpenLinkHost.publishSleepRating` returns whether the answer
 was taken); a prompt for a night answered already is not shown, and the answer is sent again to the
@@ -352,20 +354,20 @@ asker at once. The client library passes the first `onSleepRating` of a night to
 flow, and a prompt for an answered night is not sent. The host app persists the winners and gives them back with `restoreSleepRatings` before it
 handles new work, so the rule survives a restart of its process; the library keeps them in memory
 only. A late collector of `sleepRatings` gets the last 8 answers replayed. The host app may also keep the answer as an
-observation `sleep.rating` (version 7) for a client that reads, as before.
+observation `sleep.rating` (version 8) for a client that reads, as before.
 
 **Compatibility.**
-- An old client (8) with a new host: it never asks for `sleep` (an unknown capability is ignored by
+- An old client (9) with a new host: it never asks for `sleep` (an unknown capability is ignored by
   hello) and sends neither `gpsSource` nor `shadow`; it reads a summary and metrics without the new
   keys, and ignores the keys it does not know. The host sends it no `onSleepRating`.
-- A new client with an old host (8): hello answers 8, `usableAt` drops `sleep`, the client library
+- A new client with an old host (9): hello answers 9, `usableAt` drops `sleep`, the client library
   sends no `setSleepNights` or `requestSleepRating` (a prompt returns false); `gpsSource` and `shadow`
-  are not sent (the device offers neither flag, a version 8 device never lists them); the summary has no
+  are not sent (the device offers neither flag, a version 9 device never lists them); the summary has no
   `phoneSegments` and the metrics no shadow fields: every one reads as null or empty. The workout runs
-  as in version 8.
-- An unknown name in `recordingFeatures` is skipped by an older reader, as in version 8.
+  as in version 9.
+- An unknown name in `recordingFeatures` is skipped by an older reader, as in version 9.
 
-### Version 10
+### Version 11
 
 **Fasting (`fasting`).** A capability of its own with its own consent line and revoke switch:
 "Show your fasting times and reminders on your watch, and hear when you start or end a fast
@@ -395,7 +397,7 @@ an action it does not know.
 - The host holds an event until a client acknowledges it with `ackFastingEvents(ids)`, at most 32,
   the oldest by time dropped first
   (`fastingEventsDropped`, so the host app deletes its copy). It sends it when it happens to every client with `fasting` at
-  version 10, and again, oldest first, whenever such a client registers a listener or gains the
+  version 11, and again, oldest first, whenever such a client registers a listener or gains the
   grant. The first acknowledgement, from any client, ends it; an id that is not held is ignored.
 - A client applies an event **once by its id**, keeps that, then acknowledges. The library passes
   an id to `fastingEvents` once while it is among the last 32, holds an acknowledgement until the host takes it, and
@@ -410,23 +412,25 @@ an action it does not know.
 - After acting on an event the client acknowledges it, then sends a new plan; the event itself changes nothing on the
   phone's side of the host.
 
-**Compatibility.** An old client (9) never asks for `fasting` and hears no `onFastingEvent`. A new
-client with an old host (9): `usableAt` drops `fasting`, so the library sends neither call.
+**Compatibility.** An old client (10) never asks for `fasting` and hears no `onFastingEvent`. A new
+client with an old host (10): `usableAt` drops `fasting`, so the library sends neither call.
 
 ### Versioning
 
-`protocolVersion` is an integer, 10 in this version. Version 10 adds the `fasting` capability,
-`setFastingPlan`, `ackFastingEvents` and `onFastingEvent` (see Version 10 above). Version 9 adds the `sleep` capability, `setSleepNights`,
+`protocolVersion` is an integer, 11 in this version. Version 11 adds the `fasting` capability,
+`setFastingPlan`, `ackFastingEvents` and `onFastingEvent` (see Version 11 above). Version 10 adds the `sleep` capability, `setSleepNights`,
 `requestSleepRating` and `onSleepRating`, the recording features `PHONE_SEGMENTS`, `PHONE_GPS` and
 `SHADOW`, the request fields `gpsSource` and `shadow`, the summary's `phoneSegments` and the shadow
-fields of `OpenLinkLiveMetrics` (see Version 9 below); the compatibility rules are there. Version 8 adds `lapRecording`,
+fields of `OpenLinkLiveMetrics` (see Version 10 below); the compatibility rules are there. Version 9 adds `lapRecording`,
 `onRecordingMetrics` and `OpenLinkLiveMetrics`, the recording features `LIVE_METRICS` and `LAP`, and the
 optional request fields `maxHeartRateBpm`, `zoneBounds` and `units` (see Live figures of a recorded
-workout below); a side that negotiated an older version sends and hears none of them: a version 7 host
-has no `lapRecording` (the client library does not send it) and a version 7 client has no
-`onRecordingMetrics` (the host does not send it). Version 7 adds the `observations` capability,
-`getObservationKeys` and `getObservations` (see Observations below). Version 6 adds the `plans` capability and
-`setPlans` (see Plans below). Version 5 adds the `ecg` capability and
+workout below); a side that negotiated an older version sends and hears none of them: a version 8 host
+has no `lapRecording` (the client library does not send it) and a version 8 client has no
+`onRecordingMetrics` (the host does not send it). Version 8 adds the `observations` capability,
+`getObservationKeys` and `getObservations` (see Observations below). Version 7 adds the `plans` capability and
+`setPlans` (see Plans below). Version 6 adds `setRecordingProgress` under
+`recording` (see Recording progress below); a side that negotiated an older version sends and takes
+none. Version 5 adds the `ecg` capability and
 `getEcgRecordings` (see ECG below). Version 4 adds the `elevation` capability,
 `setElevationTiles` and `onElevationTilesChanged` (see Elevation tiles below), and the `dynamics`
 capability and `getRunDynamics` (see Run dynamics below); a side that
@@ -456,7 +460,7 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   asymmetries may be unknown, NaN in their column; a missing column reads as unknown, or as zero
   for a figure every minute has. At most
   `OpenLinkRunDynamics.MAX_MINUTES` (a day) per run; see Run dynamics.
-- `OpenLinkObservation` (version 7): `key`, `atMillis`, `value` (a double), `durationMillis`
+- `OpenLinkObservation` (version 8): `key`, `atMillis`, `value` (a double), `durationMillis`
   (0 for a point) and `deviceId`; and `OpenLinkObservationKey`: `key` and a free-text `unit`.
   See Observations.
 - `OpenLinkEcgRecording` (version 5): `startMillis`, `deviceId`, `sampleRateHz`, the trace as
@@ -472,8 +476,10 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
 - `OpenLinkDevice`: `id`, `displayName`, `kind` (`WATCH`, `BIKE_COMPUTER`, `SCALE` so far),
   `integration` (`GARMIN`, `WEAROS`, `XIAOMI` so far), `connection` (`CONNECTED`, `DISCONNECTED`,
   `UNKNOWN`), `batteryPercent`, `batteryUpdatedAtMillis`, `lastSyncedAtMillis`, `syncing`,
-  `supportsSync`, `supportsRecording`, `liveSampleTypes`, and from version 2 `recordingFeatures`
-  (subset of `GPS`, `HEART_RATE`, `PAUSE`, `AUTO_PAUSE` and from version 8 `LIVE_METRICS`, `LAP`: what the device does when it records a
+  `supportsSync`, `supportsRecording`, `liveSampleTypes`, `storedLiveSampleTypes` (the live
+  types another app already writes to Health Connect; see What a recording session means in
+  `STREAM` mode), and from version 2 `recordingFeatures`
+  (subset of `GPS`, `HEART_RATE`, `PAUSE`, `AUTO_PAUSE` and from version 9 `LIVE_METRICS`, `LAP`: what the device does when it records a
   workout of its own), `exerciseTypes` (the Health Connect exercise types it can record itself),
   `measurements` (subset of `HEART_RATE`, `HRV`, `SPO2`, `SKIN_TEMPERATURE`: what it measures),
   `lastSyncResult` (`SUCCEEDED`, `INTERRUPTED`, `PERMISSION_MISSING`, `DISCONNECTED`, `FAILED`)
@@ -494,11 +500,11 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   each, a step a distance in metres (`d<metres>`) or a time in seconds (`t<seconds>`) and, to hold
   a pace, `p<fastest>-<slowest>` in seconds a kilometre (three digits each, the fastest first) or,
   to hold a heart rate, `h<lowest>-<highest>` in beats a minute (two or three digits each); a step
-  holds one of the two at most. From version 8 a `RECORD` request may also carry `maxHeartRateBpm`
+  holds one of the two at most. From version 9 a `RECORD` request may also carry `maxHeartRateBpm`
   (30 to 250; the wearable computes its zones from it), `zoneBounds` (the lowest heart rate of each
   zone, zone 1 first, strictly rising, at most five, each 30 to 250; anything else counts as none)
   and `units` (`METRIC` or `IMPERIAL`); a field a wearable has no use for is ignored, and a host
-  from before version 8 never reads them.
+  from before version 9 never reads them.
   `plan:d2000:d3000p240-299:d2000:d3000p240-299:d2000` is two kilometres easy, three at 4:00 to
   4:59, two easy, three at that pace again and two to cool down. A reader drops anything else.
   It needs no version: a host or wearable that does not know it, or cannot measure it, ignores
@@ -517,7 +523,8 @@ no-op. A new capability is a new name in `requestedCapabilities`, ignored by an 
   "Record", such as `HeartRate`), `fromMillis`, `toMillis`, `deviceId`. The host wrote new data
   to Health Connect; no values. A client reads Health Connect again instead of polling it.
 - `OpenLinkLiveSubscription`: `sessionId`, `types` (subset of `HEART_RATE`, `STEPS`,
-  `CADENCE`, `POWER`), `deviceId`.
+  `CADENCE`, `POWER`, `CYCLING_CADENCE`, `CYCLING_SPEED`, `CYCLING_DISTANCE`, `RUNNING_SPEED`),
+  `deviceId`.
 - `OpenLinkLiveBatch`: `sessionId`, `deviceId`, and samples (`type`, `atMillis`, `value`),
   batched by the host at most once a second. The host stamps each sample; the client takes
   `atMillis` as the sample's time.
@@ -691,7 +698,7 @@ report a doctor reads, gets it here.
   relative, from one recording to the next too. A client draws it on paper for the shape and the
   rhythm and reads no amplitude off it.
 
-### Plans (version 6)
+### Plans (version 7)
 
 The workout plans a person made in the client, handed to the host so a wearable can run one with
 no phone near. A plan is a name the person chose, a goal: the goal id of a plan of steps
@@ -710,9 +717,9 @@ offers it only where that type is recorded.
   the app sees it, with a count in the log, never a name.
 - **A choice, not a reading.** A plan is what the person decided to run, never a measurement.
   What a host does with it is its own: OpenWatch passes it to the watches that can run it.
-- **Its own consent.** `plans` is granted only to a client that negotiated version 6, and the
+- **Its own consent.** `plans` is granted only to a client that negotiated version 7, and the
   person grants it apart from every other capability.
-### Observations (version 7)
+### Observations (version 8)
 
 What a host collects that has no capability of its own: a morning sleep rating, a flag that an
 alarm was set, later windows of stress. The host collects, the client computes. One
@@ -735,12 +742,12 @@ and no new consent.
   oldest when it is full, so a client that reads rarely may miss the oldest. No write is announced:
   there is no listener call, as for `dynamics` and `ecg`.
 - **One consent for all keys.** `observations` is granted only to a client that negotiated
-  version 7, and like any capability to a first-party client when it first asks and to any
+  version 8, and like any capability to a first-party client when it first asks and to any
   other only when the person grants it. There is no consent per key: what a host puts
   behind a key is the host's decision, and the person sees the capability's text.
   A host that would keep something from a client does not list its key.
-- **Older sides.** A client of version 6 or older does not know the capability; a host of version
-  6 or older never grants it, so a version 7 client talking to it sees the capability absent and
+- **Older sides.** A client of version 7 or older does not know the capability; a host of version
+  6 or older never grants it, so a version 8 client talking to it sees the capability absent and
   its two methods answer empty without a call. A key a client does not know is skipped.
 
 ### Delegated recording (version 2)
@@ -823,9 +830,55 @@ same session id. The recording itself, the route and the exercise session are th
 as before; the wearable adds its heart rate. When a watch gains a workout command, the same
 request starts it, and `exerciseType` tells it what to record.
 
-Version 1 hosts produce `HEART_RATE` (Garmin and Wear OS) and `STEPS` (Garmin). `CADENCE`
-and `POWER` are in the contract for a host that streams a bike sensor or a watch that
-broadcasts them.
+### Recording progress (version 6)
+
+Some wearables can show a workout the phone runs: a Huawei band shows the phone's time, distance,
+speed and calories on its screen and adds its own heart rate, as the vendor's app drives it. The
+owner of a `STREAM` session tells the host where its recording stands with
+`setRecordingProgress(OpenLinkRecordingProgress)`: `sessionId`, `atMillis` (the client's clock),
+`phase` (`RECORDING`, `PAUSED` or `STOPPED`), `elapsedSeconds` (pauses left out), and, each
+optional, `distanceMetres`, `speedMetresPerSecond` (now), `averageSpeedMetresPerSecond`,
+`maxSpeedMetresPerSecond`, `activeKcal`, `totalKcal` (resting energy included), `ascentMetres` and
+`descentMetres`. A figure that is not a number, below zero or beyond any workout is dropped where it
+is read (`valid()`).
+
+- **When.** About once a second while the recording runs, and at once on a change of `phase`;
+  `STOPPED` before the session's stop. Nothing is kept or replayed: the next one comes a second later.
+- **Who.** Only the session's owner, and only a pair that negotiated version 6; the host drops any
+  other, and the client library does not send it to an older host. No capability of its own: it
+  only shows on the wearable what the client already records, under `recording`.
+- **What the host does.** It shows it on the session's device where the device can, and ignores it
+  otherwise; a device that shows it may also record the workout itself, which the host then leaves
+  out of Health Connect, since the client records it. The device's own readings still come over the
+  live subscription.
+
+Version 1 hosts produce `HEART_RATE` (Garmin and Wear OS) and `STEPS` (Garmin). A sample's
+value is in the type's unit:
+
+| Type | Value | From |
+| --- | --- | --- |
+| `HEART_RATE` | beats a minute | a watch, a band, a strap |
+| `STEPS` | steps | a watch |
+| `CADENCE` | steps a minute | a band showing the workout, a foot pod |
+| `POWER` | watts | a power meter |
+| `CYCLING_CADENCE` | crank revolutions a minute | a cadence sensor, a power meter |
+| `CYCLING_SPEED` | metres a second | a wheel's speed sensor |
+| `CYCLING_DISTANCE` | metres the wheel turned since the device's previous `CYCLING_DISTANCE` | a wheel's speed sensor |
+| `RUNNING_SPEED` | metres a second | a foot pod |
+
+`CYCLING_DISTANCE` is a step, not a total, so a sensor that drops and comes back loses only
+what it measured while it was away; the client adds the steps up. The last four came after
+version 6 with no version of their own: a side that does not know a type drops it, in a
+subscription and in a batch.
+
+A device may stream readings that are in Health Connect already: earbuds whose own app writes
+each heart rate as it measures it, which the host reads back from Health Connect while a session
+runs. The device lists those types in `storedLiveSampleTypes`. A client shows such a reading and
+counts it in what it works out (zones, a recovery), but writes no record of it, so Health
+Connect holds one copy; the workout's heart rate is then the other app's records over the
+session. Their readings come late, by the time the host takes to read them, and a client
+prefers a device whose readings stream as they are measured when both send one. The field needs
+no version: a client that does not know it saves such readings like any other, as it did before.
 
 What the channel never carries: a Health Connect record, a route, a file other than an
 elevation tile, a name of a

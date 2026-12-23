@@ -15,7 +15,7 @@ import tech.mmarca.openlink.OpenLinkFastingWindow
 import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkState
 
-/** The version 10 fasting calls through the host's binder, as a client's call lands in the host app. */
+/** The version 11 fasting calls through the host's binder, as a client's call lands in the host app. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OpenLinkFastingBinderTest {
@@ -69,7 +69,7 @@ class OpenLinkFastingBinderTest {
 
     private lateinit var core: OpenLinkHostCore
 
-    private fun host(version: Int = 10, grants: Set<String> = setOf(OpenLink.CAPABILITY_FASTING), listen: Boolean = true): OpenLinkHost {
+    private fun host(version: Int = 11, grants: Set<String> = setOf(OpenLink.CAPABILITY_FASTING), listen: Boolean = true): OpenLinkHost {
         val context = RuntimeEnvironment.getApplication()
         val resolver = object : OpenLinkCallerResolver(context) {
             override fun resolve(uid: Int): OpenLinkCaller = client
@@ -84,13 +84,13 @@ class OpenLinkFastingBinderTest {
     private fun event(id: String, at: Long = 1_000) = OpenLinkFastingEvent(id, OpenLinkFastingAction.BREAK, at)
 
     @Test
-    fun `a plan arrives checked, and only from a client at version 10 with the grant`() {
+    fun `a plan arrives checked, and only from a client at version 11 with the grant`() {
         val host = host()
         host.binder.setFastingPlan(OpenLinkFastingPlan(listOf(OpenLinkFastingWindow(5, 5)), "16:8"))
         assertThat(capabilities.plans).containsExactly(OpenLinkFastingPlan.EMPTY)
 
         capabilities.plans.clear()
-        host(version = 9).binder.setFastingPlan(OpenLinkFastingPlan.EMPTY)
+        host(version = 10).binder.setFastingPlan(OpenLinkFastingPlan.EMPTY)
         host(grants = setOf(OpenLink.CAPABILITY_SLEEP)).binder.setFastingPlan(OpenLinkFastingPlan.EMPTY)
 
         assertThat(capabilities.plans).isEmpty()
@@ -126,8 +126,8 @@ class OpenLinkFastingBinderTest {
     }
 
     @Test
-    fun `a client without the grant or at version 9 hears nothing and acknowledges nothing`() {
-        for (host in listOf(host(version = 9), host(grants = setOf(OpenLink.CAPABILITY_SLEEP)))) {
+    fun `a client without the grant or at version 10 hears nothing and acknowledges nothing`() {
+        for (host in listOf(host(version = 10), host(grants = setOf(OpenLink.CAPABILITY_SLEEP)))) {
             host.publishFastingEvent(event("a"))
             host.binder.ackFastingEvents(mutableListOf("a"))
         }

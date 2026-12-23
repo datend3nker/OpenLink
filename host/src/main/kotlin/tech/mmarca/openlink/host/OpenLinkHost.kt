@@ -29,6 +29,7 @@ import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
@@ -318,6 +319,14 @@ class OpenLinkHost(
                 OpenLinkEcgRecording.page(capabilities.ecgRecordings(sinceMillis), sinceMillis)
             }
 
+        override fun setRecordingProgress(progress: OpenLinkRecordingProgress?) = gated(OpenLink.CAPABILITY_RECORDING) { caller ->
+            progress ?: return@gated
+            // Version 6 only, and only for a session that is the caller's: no other app's workout is shown.
+            if (core.versionOf(caller.packageName) < OpenLink.PROGRESS_VERSION) return@gated
+            if (sessions.owner(OpenLink.CAPABILITY_RECORDING, progress.sessionId) != caller.packageName) return@gated
+            runCatching { capabilities.recordingProgress(caller, progress) }.onFailure { Log.w(TAG, "the host app did not take a recording's progress", it) }
+        }
+
         override fun getObservationKeys(): List<OpenLinkObservationKey> =
             gatedValue(OpenLink.CAPABILITY_OBSERVATIONS, emptyList()) { offeredObservationKeys() }
 
@@ -370,9 +379,9 @@ class OpenLinkHost(
     private fun heldElevationTiles(): OpenLinkElevationTiles = capabilities.elevationTiles().withoutDescriptors().valid()
 
     /**
-     * The person rated the night [epochDay] (version 9) with [rating] 1 to 5. The first answer for
+     * The person rated the night [epochDay] (version 10) with [rating] 1 to 5. The first answer for
      * a night is the one: a second answer for it, from the other side, is dropped. Returns whether
-     * this answer was taken (and sent to every client that holds capability sleep at version 9).
+     * this answer was taken (and sent to every client that holds capability sleep at version 10).
      */
     fun publishSleepRating(epochDay: Long, rating: Int): Boolean {
         if (epochDay !in OpenLinkSleepNight.EPOCH_DAYS || rating !in OpenLinkSleepRating.RATINGS) return false
@@ -403,7 +412,7 @@ class OpenLinkHost(
 
     /**
      * The person did [event] with the fasting timer on the wearable. It is held until a client
-     * acknowledges it: sent now to every client with `fasting` at version 10, and again to each
+     * acknowledges it: sent now to every client with `fasting` at version 11, and again to each
      * that registers a listener or gains the grant. False if it is not valid, or its id is held
      * or is among the last [MAX_ACKNOWLEDGED_KEPT] acknowledged in this run. The host app persists it before this call, gives it back
      * with [restoreFastingEvents] after a restart, and deletes it on
@@ -497,32 +506,32 @@ class OpenLinkHost(
     }
 
     /**
-     * The live figures of the recorded workout [sessionId] (version 8), to the client that owns
-     * it, if it trusts the recording capability and speaks version 8: nobody else hears them. A
+     * The live figures of the recorded workout [sessionId] (version 9), to the client that owns
+     * it, if it trusts the recording capability and speaks version 9: nobody else hears them. A
      * figure out of range is dropped, an empty message not sent. Not logged.
      */
     fun publishRecordingMetrics(sessionId: String, metrics: OpenLinkLiveMetrics) {
         val valid = metrics.valid().takeUnless { it.isEmpty } ?: return
         val owner = sessions.owner(OpenLink.CAPABILITY_RECORDING, sessionId) ?: return
-        // The shadow figures are version 9: a version 8 owner hears the rest, and nothing if only those were there.
+        // The shadow figures are version 10: a version 9 owner hears the rest, and nothing if only those were there.
         val version = core.versionOf(owner)
-        val sent = (if (version >= OpenLink.RECORDING_V9_VERSION) valid else valid.withoutShadow()).takeUnless { it.isEmpty } ?: return
+        val sent = (if (version >= OpenLink.RECORDING_V10_VERSION) valid else valid.withoutShadow()).takeUnless { it.isEmpty } ?: return
         forEachListener { listener, caller ->
-            if (caller.packageName == owner && core.allows(caller, OpenLink.CAPABILITY_RECORDING) && version >= 8) {
+            if (caller.packageName == owner && core.allows(caller, OpenLink.CAPABILITY_RECORDING) && version >= 9) {
                 listener.onRecordingMetrics(sessionId, sent)
             }
         }
     }
 
     /**
-     * The version 9 parts of a start request ([OpenLinkRecordingRequest.shadow], phone GPS) kept
-     * only when the owner speaks 9 and the device the request names offered the feature: the
+     * The version 10 parts of a start request ([OpenLinkRecordingRequest.shadow], phone GPS) kept
+     * only when the owner speaks 10 and the device the request names offered the feature: the
      * client library already asks, but a direct binder call does not. A request without a device
      * (a stream) carries neither.
      */
     private fun sanitizeV9(request: OpenLinkRecordingRequest, packageName: String): OpenLinkRecordingRequest {
         if (request.shadow == null && request.gpsSource == OpenLinkGpsSource.WATCH) return request
-        val features = if (core.versionOf(packageName) >= OpenLink.RECORDING_V9_VERSION && request.deviceId != null) {
+        val features = if (core.versionOf(packageName) >= OpenLink.RECORDING_V10_VERSION && request.deviceId != null) {
             runCatching { capabilities.devices() }.getOrDefault(emptyList()).firstOrNull { it.id == request.deviceId }?.recordingFeatures.orEmpty()
         } else {
             emptySet()

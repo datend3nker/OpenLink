@@ -8,6 +8,7 @@ import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkObservation
 import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkRunDynamics
 import tech.mmarca.openlink.OpenLinkPlans
@@ -56,7 +57,7 @@ interface OpenLinkHostCapabilities {
     fun resumeRecording(caller: OpenLinkCaller, sessionId: String, atMillis: Long) = Unit
 
     /**
-     * The owner asks for a lap of [sessionId] (version 8), or the next step of its plan. Handed
+     * The owner asks for a lap of [sessionId] (version 9), or the next step of its plan. Handed
      * on only for a recorded workout the caller owns that is not being stopped; the host app
      * takes it if the device offers [tech.mmarca.openlink.OpenLinkRecordingFeature.LAP].
      * Empty by default.
@@ -114,13 +115,22 @@ interface OpenLinkHostCapabilities {
      */
     fun ecgRecordings(sinceMillis: Long): List<OpenLinkEcgRecording> = emptyList()
 
-    // plans, version 6. A host that keeps none leaves it as it is.
+    // progress, version 6
+    /**
+     * Where a `STREAM` recording the caller owns stands, about once a second: the library hands
+     * it on only from the session's owner that negotiated version 6. The host app shows it on
+     * the session's device where it can (a band that shows a phone's workout) and returns at
+     * once. A host that shows none leaves it empty.
+     */
+    fun recordingProgress(caller: OpenLinkCaller, progress: OpenLinkRecordingProgress) = Unit
+
+    // plans, version 7. A host that keeps none leaves it as it is.
     /**
      * Every plan the caller shares, already checked ([OpenLinkPlans.valid]); empty when it shares
      * none. They replace what the caller shared before. No answer goes back.
      */
     fun setPlans(caller: OpenLinkCaller, plans: OpenLinkPlans) = Unit
-    // observations, version 7
+    // observations, version 8
     /**
      * The keys the host offers. A key is offered by being here: a new kind of observation is a
      * new entry, no change of the library. The library answers at most [OpenLinkObservation.MAX_KEYS].
@@ -134,7 +144,7 @@ interface OpenLinkHostCapabilities {
      */
     fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> = emptyList()
 
-    // sleep, version 9. A host that shows no sleep leaves them as they are.
+    // sleep, version 10. A host that shows no sleep leaves them as they are.
     /**
      * The nights the caller shares, already checked ([OpenLinkSleepNights.valid]); empty when it
      * shares none. They replace what the caller shared before. No answer goes back.
@@ -149,7 +159,7 @@ interface OpenLinkHostCapabilities {
      */
     fun requestSleepRating(caller: OpenLinkCaller, prompt: OpenLinkSleepRatingPrompt) = Unit
 
-    // fasting, version 10. A host with no fasting timer leaves them as they are.
+    // fasting, version 11. A host with no fasting timer leaves them as they are.
     /**
      * The caller's plan, already checked ([OpenLinkFastingPlan.valid]); empty clears it. It
      * replaces what was said before; the host holds one, the last caller's. No answer goes back.
