@@ -408,7 +408,12 @@ class OpenLinkHost(
      */
     fun publishFastingEvent(event: OpenLinkFastingEvent): Boolean {
         val valid = event.valid() ?: return false
-        if (!holdFastingEvent(valid)) return false
+        val dropped = holdFastingEvent(valid) ?: return false
+        if (dropped.isNotEmpty()) {
+            runCatching { capabilities.fastingEventsDropped(dropped) }
+                .onFailure { Log.i(TAG, "the host app failed on a dropped event: ${it.javaClass.simpleName}") }
+        }
+        if (valid.id in dropped) return false
         broadcast(OpenLink.CAPABILITY_FASTING, OpenLink.FASTING_VERSION) { it.onFastingEvent(valid) }
         return true
     }
@@ -425,11 +430,17 @@ class OpenLinkHost(
     private val fastingEvents = HashMap<String, OpenLinkFastingEvent>()
     private val acknowledged = linkedSetOf<String>()
 
-    private fun holdFastingEvent(event: OpenLinkFastingEvent): Boolean = synchronized(fastingEvents) {
-        if (event.id in acknowledged || event.id in fastingEvents) return false
+    /** Holds [event]: null if it is known already, else the ids that had to make room, its own if it is the oldest. */
+    private fun holdFastingEvent(event: OpenLinkFastingEvent): List<String>? = synchronized(fastingEvents) {
+        if (event.id in acknowledged || event.id in fastingEvents) return null
         fastingEvents[event.id] = event
-        while (fastingEvents.size > MAX_FASTING_EVENTS) fastingEvents.remove(fastingEvents.values.minBy { it.atMillis }.id)
-        event.id in fastingEvents
+        buildList {
+            while (fastingEvents.size > MAX_FASTING_EVENTS) {
+                val oldest = fastingEvents.values.minBy { it.atMillis }.id
+                fastingEvents.remove(oldest)
+                add(oldest)
+            }
+        }
     }
 
     private fun retireFastingEvents(ids: List<String>) = synchronized(fastingEvents) {

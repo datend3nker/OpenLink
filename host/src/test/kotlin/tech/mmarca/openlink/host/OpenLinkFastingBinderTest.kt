@@ -39,6 +39,8 @@ class OpenLinkFastingBinderTest {
         val plans = mutableListOf<OpenLinkFastingPlan>()
         val acks = mutableListOf<List<String>>()
         override fun setFastingPlan(caller: OpenLinkCaller, plan: OpenLinkFastingPlan) { plans += plan }
+        val dropped = mutableListOf<String>()
+        override fun fastingEventsDropped(ids: List<String>) { dropped += ids }
         var failAcks = false
         override fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) {
             check(!failAcks)
@@ -154,6 +156,9 @@ class OpenLinkFastingBinderTest {
         host.binder.setListener(listener)
 
         assertThat(listener.events).isEqualTo((9L..40L).map { "e$it" })
+        assertThat(capabilities.dropped).isEqualTo((1L..8L).map { "e$it" })
+        assertThat(host.publishFastingEvent(event("old", 1))).isFalse()
+        assertThat(capabilities.dropped.last()).isEqualTo("old")
     }
 
     @Test

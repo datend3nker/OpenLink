@@ -393,7 +393,8 @@ stand) or `STOP` (the timer turned off until a new plan). `id` is 1 to 64 letter
 an action it does not know.
 
 - The host holds an event until a client acknowledges it with `ackFastingEvents(ids)`, at most 32,
-  the oldest by time dropped first. It sends it when it happens to every client with `fasting` at
+  the oldest by time dropped first
+  (`fastingEventsDropped`, so the host app deletes its copy). It sends it when it happens to every client with `fasting` at
   version 10, and again, oldest first, whenever such a client registers a listener or gains the
   grant. The first acknowledgement, from any client, ends it; an id that is not held is ignored.
 - A client applies an event **once by its id**, keeps that, then acknowledges. The library passes

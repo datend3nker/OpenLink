@@ -162,4 +162,10 @@ interface OpenLinkHostCapabilities {
      * and a later acknowledgement calls again. An id it no longer keeps is nothing to do.
      */
     fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) = Unit
+
+    /**
+     * These events made room for newer ones, unacknowledged: delete them from what the host app
+     * keeps for [OpenLinkHost.restoreFastingEvents].
+     */
+    fun fastingEventsDropped(ids: List<String>) = Unit
 }

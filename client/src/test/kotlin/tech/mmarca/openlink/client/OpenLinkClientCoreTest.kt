@@ -1238,7 +1238,10 @@ class OpenLinkClientCoreTest {
         core.events.onStateChanged(trusted)
         core.onDisconnected()
         core.onConnected(host, NoListener)
+        // A clean stop and start connects again with no disconnect in between.
+        core.onStopped()
+        core.onConnected(host, NoListener)
 
-        assertThat(host.sentFastingPlans).containsExactly(plan, plan, plan)
+        assertThat(host.sentFastingPlans).containsExactly(plan, plan, plan, plan)
     }
 }

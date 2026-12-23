@@ -286,6 +286,7 @@ class OpenLinkClientCore(
 
     /** Bound: say hello, register [listener], and catch up. Throws if the host died meanwhile. */
     fun onConnected(host: IOpenLinkHost, listener: IOpenLinkListener) {
+        fastingPlanSent = false
         this.host = host
         val state = host.hello(OpenLinkHello(OpenLink.PROTOCOL_VERSION, appVersion, requestedCapabilities))
         host.setListener(listener)
