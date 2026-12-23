@@ -3,7 +3,7 @@ package tech.mmarca.openlink
 /** The constants both sides of the channel agree on. See docs/spec.md. */
 object OpenLink {
     /** The protocol this library speaks. Both sides send theirs in hello and use the lower. */
-    const val PROTOCOL_VERSION: Int = 10
+    const val PROTOCOL_VERSION: Int = 11
 
     /** The intent action a host's service answers to; the client also names the host's package. */
     const val ACTION_HOST: String = "tech.mmarca.openlink.action.HOST"
@@ -41,42 +41,42 @@ object OpenLink {
     /** The first protocol version that carries [CAPABILITY_ECG]. */
     const val ECG_VERSION: Int = 5
 
-    /** Version 6: the client's workout plans ([OpenLinkPlans]), handed to the host for its wearables. */
+    /** Version 7: the client's workout plans ([OpenLinkPlans]), handed to the host for its wearables. */
     const val CAPABILITY_PLANS: String = "plans"
 
     /** The first protocol version that carries [CAPABILITY_PLANS]. */
-    const val PLANS_VERSION: Int = 6
+    const val PLANS_VERSION: Int = 7
 
     /**
-     * Version 7: timestamped values the host collected, under keys the host offers
+     * Version 8: timestamped values the host collected, under keys the host offers
      * ([OpenLinkObservation]), host to client. A new key needs no new version.
      */
     const val CAPABILITY_OBSERVATIONS: String = "observations"
 
     /** The first protocol version that carries [CAPABILITY_OBSERVATIONS]. */
-    const val OBSERVATIONS_VERSION: Int = 7
+    const val OBSERVATIONS_VERSION: Int = 8
 
     /**
-     * Version 9: the client's resolved sleep nights ([OpenLinkSleepNights]) and its request to
+     * Version 10: the client's resolved sleep nights ([OpenLinkSleepNights]) and its request to
      * ask for a morning sleep rating ([OpenLinkSleepRatingPrompt]), client to host; and the
      * rating the person gave ([OpenLinkSleepRating]), host to client.
      */
     const val CAPABILITY_SLEEP: String = "sleep"
 
     /** The first protocol version that carries [CAPABILITY_SLEEP]. */
-    const val SLEEP_VERSION: Int = 9
+    const val SLEEP_VERSION: Int = 10
 
     /**
-     * Version 10: the client's fasting plan ([OpenLinkFastingPlan]), client to host, and what the
+     * Version 11: the client's fasting plan ([OpenLinkFastingPlan]), client to host, and what the
      * person did with the timer on the wearable ([OpenLinkFastingEvent]), host to client.
      */
     const val CAPABILITY_FASTING: String = "fasting"
 
     /** The first protocol version that carries [CAPABILITY_FASTING]. */
-    const val FASTING_VERSION: Int = 10
+    const val FASTING_VERSION: Int = 11
 
     /** The first protocol version of the phone-segment, phone-GPS and shadow recording fields. */
-    const val RECORDING_V9_VERSION: Int = 9
+    const val RECORDING_V10_VERSION: Int = 10
 
     val ALL_CAPABILITIES: Set<String> = setOf(
         CAPABILITY_PROFILE,
@@ -182,26 +182,26 @@ enum class OpenLinkRecordingMode { STREAM, RECORD }
 enum class OpenLinkRecordingFeature {
     GPS, HEART_RATE, PAUSE, AUTO_PAUSE,
 
-    /** Version 8: the device reports live figures of the workout it records ([OpenLinkLiveMetrics]). */
+    /** Version 9: the device reports live figures of the workout it records ([OpenLinkLiveMetrics]). */
     LIVE_METRICS,
 
-    /** Version 8: the device takes a lap (or the next step of a plan) on request. */
+    /** Version 9: the device takes a lap (or the next step of a plan) on request. */
     LAP,
 
-    /** Version 9: the device reports the stretches the phone recorded while it was away ([OpenLinkPhoneSegment]). */
+    /** Version 10: the device reports the stretches the phone recorded while it was away ([OpenLinkPhoneSegment]). */
     PHONE_SEGMENTS,
 
-    /** Version 9: the device can take its GPS from the phone ([OpenLinkGpsSource.PHONE]). */
+    /** Version 10: the device can take its GPS from the phone ([OpenLinkGpsSource.PHONE]). */
     PHONE_GPS,
 
-    /** Version 9: the device runs a shadow training against a reference ([OpenLinkShadow]). */
+    /** Version 10: the device runs a shadow training against a reference ([OpenLinkShadow]). */
     SHADOW,
 }
 
-/** Where a recorded workout takes its position from (version 9). */
+/** Where a recorded workout takes its position from (version 10). */
 enum class OpenLinkGpsSource { WATCH, PHONE }
 
-/** The units a wearable shows its figures in (version 8). */
+/** The units a wearable shows its figures in (version 9). */
 enum class OpenLinkUnits { METRIC, IMPERIAL }
 
 /** What a device measures and its host writes to Health Connect (version 2). */

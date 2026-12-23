@@ -5,7 +5,7 @@ import android.os.Parcel
 import android.os.Parcelable
 
 /**
- * One night as the client shows it (version 9, capability `sleep`), after its own choice of
+ * One night as the client shows it (version 10, capability `sleep`), after its own choice of
  * source, merging and window, so the host's wearable shows the same night. [epochDay] is the
  * local date of waking up. Every figure is optional: null is "not known", never zero. Minutes are
  * of one night, 0..[MAX_MINUTES]; [bedStartMinute] and [bedEndMinute] are minutes of the local day,
@@ -53,7 +53,7 @@ data class OpenLinkSleepNight(
 }
 
 /**
- * The nights a client shares with the host (version 9, capability `sleep`), client to host: all
+ * The nights a client shares with the host (version 10, capability `sleep`), client to host: all
  * of them it wants shown, so a list replaces what the client said before and an empty one removes
  * them. At most [MAX_NIGHTS], one per [OpenLinkSleepNight.epochDay] (the last given wins); the
  * newest are kept when there are more. [valid] drops what does not fit, on both sides.
@@ -124,7 +124,7 @@ data class OpenLinkSleepNights(val nights: List<OpenLinkSleepNight> = emptyList(
 }
 
 /**
- * The client asks the host to show the morning sleep rating on its wearable (version 9,
+ * The client asks the host to show the morning sleep rating on its wearable (version 10,
  * capability `sleep`), once the client has computed the night [epochDay] (the local date of waking
  * up): the [score] (0..100) and [asleepMinutes] are shown with the question "how did you sleep?",
  * answered 1 to 5. The answer comes back as [OpenLinkSleepRating]. Wording, language and layout are
@@ -165,7 +165,7 @@ data class OpenLinkSleepRatingPrompt(
     }
 }
 
-/** The person's answer to a sleep rating question (version 9): [rating] 1 to 5 for the night [epochDay]. */
+/** The person's answer to a sleep rating question (version 10): [rating] 1 to 5 for the night [epochDay]. */
 object OpenLinkSleepRating {
     val RATINGS = 1..5
 }

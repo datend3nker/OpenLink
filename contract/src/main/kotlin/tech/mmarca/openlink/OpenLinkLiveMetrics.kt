@@ -5,7 +5,7 @@ import android.os.Parcel
 import android.os.Parcelable
 
 /**
- * The live figures of a workout a wearable records itself (version 8, capability `recording`,
+ * The live figures of a workout a wearable records itself (version 9, capability `recording`,
  * device feature [OpenLinkRecordingFeature.LIVE_METRICS]), as the host last heard them. Every
  * figure is optional: a device sends what it measures, and a figure it does not have (no
  * heart-rate signal, no GPS fix, no plan) is null, never zero. They are for showing, never
@@ -28,19 +28,19 @@ data class OpenLinkLiveMetrics(
     val lapCount: Int? = null,
     /** When the figures were taken, the phone's clock. */
     val atMillis: Long = 0L,
-    /** Version 9, a shadow training: seconds ahead of the shadow (+) or behind it (-) at this distance. */
+    /** Version 10, a shadow training: seconds ahead of the shadow (+) or behind it (-) at this distance. */
     val shadowLeadSeconds: Int? = null,
-    /** Version 9: metres ahead (+) or behind (-) the shadow at this elapsed time. */
+    /** Version 10: metres ahead (+) or behind (-) the shadow at this elapsed time. */
     val shadowLeadMeters: Int? = null,
-    /** Version 9: how many seconds a kilometre slower (+) or faster (-) than the shadow's pace here. */
+    /** Version 10: how many seconds a kilometre slower (+) or faster (-) than the shadow's pace here. */
     val shadowPaceDeltaSecPerKm: Int? = null,
-    /** Version 9: heart rate minus the shadow's at this point, beats a minute. */
+    /** Version 10: heart rate minus the shadow's at this point, beats a minute. */
     val shadowHeartRateDeltaBpm: Int? = null,
-    /** Version 9: power minus the shadow's at this point, watts. */
+    /** Version 10: power minus the shadow's at this point, watts. */
     val shadowPowerDeltaWatts: Int? = null,
 ) : Parcelable {
     /** These figures with every one outside what a workout can reach dropped: a null, not a clamp. */
-    /** These figures without the version 9 shadow ones, for a peer that negotiated an older version. */
+    /** These figures without the version 10 shadow ones, for a peer that negotiated an older version. */
     fun withoutShadow(): OpenLinkLiveMetrics = copy(
         shadowLeadSeconds = null, shadowLeadMeters = null, shadowPaceDeltaSecPerKm = null,
         shadowHeartRateDeltaBpm = null, shadowPowerDeltaWatts = null,

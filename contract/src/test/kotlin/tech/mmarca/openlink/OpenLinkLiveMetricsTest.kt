@@ -98,7 +98,7 @@ class OpenLinkLiveMetricsTest {
         val back = roundTrip(device, OpenLinkDevice.CREATOR)
         assertThat(back.recordingFeatures).containsExactly(OpenLinkRecordingFeature.GPS, OpenLinkRecordingFeature.LIVE_METRICS, OpenLinkRecordingFeature.LAP)
 
-        // A version 7 reader meets names it does not have: getEnumSet skips them.
+        // A version 8 reader meets names it does not have: getEnumSet skips them.
         val future = device.toBundle().apply { putStringArrayList("recordingFeatures", arrayListOf("GPS", "TELEPATHY")) }
         assertThat(OpenLinkDevice.fromBundleOrNull(future)!!.recordingFeatures).containsExactly(OpenLinkRecordingFeature.GPS)
     }

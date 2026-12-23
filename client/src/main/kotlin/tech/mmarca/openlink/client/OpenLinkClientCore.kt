@@ -132,14 +132,14 @@ class OpenLinkClientCore(
      */
     val recordingStates: SharedFlow<OpenLinkRecordingState> = _recordingStates.asSharedFlow()
 
-    /** The live figures of the app's recorded workouts (version 8), newest kept; never logged. */
+    /** The live figures of the app's recorded workouts (version 9), newest kept; never logged. */
     private val _recordingMetrics = MutableSharedFlow<OpenLinkSessionMetrics>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = _recordingMetrics.asSharedFlow()
 
     private val _sleepRatings = MutableSharedFlow<OpenLinkSleepAnswer>(replay = 8, extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
-     * The answers to the morning sleep rating question (version 9), once per night however often
+     * The answers to the morning sleep rating question (version 10), once per night however often
      * the host repeats one: the first answer for a night is the one. The last 8 are replayed to a
      * collector that starts late, so an answer that came while the app was not listening is not lost.
      */
@@ -149,7 +149,7 @@ class OpenLinkClientCore(
     private val _fastingEvents = MutableSharedFlow<OpenLinkFastingEvent>(replay = MAX_FASTING_EVENTS, extraBufferCapacity = MAX_FASTING_EVENTS, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
-     * What the person did with the fasting timer on the host's wearable (version 10); an id is not
+     * What the person did with the fasting timer on the host's wearable (version 11); an id is not
      * repeated while it is among the last [MAX_FASTING_EVENTS]. A late collector gets the last ones replayed. Apply one, keep that by its id, then
      * call [ackFastingEvent], and only then send a new plan: until then the host holds it and sends it again after a restart.
      */
@@ -303,7 +303,7 @@ class OpenLinkClientCore(
     }
 
     /**
-     * Shares the app's workout plans with the host (version 6, capability plans): [plans] is every
+     * Shares the app's workout plans with the host (version 7, capability plans): [plans] is every
      * plan the app shares and replaces what it said before; empty removes them. Sent now if
      * allowed, else when the host next allows it. What does not fit is dropped here.
      */
@@ -316,9 +316,9 @@ class OpenLinkClientCore(
     }
 
     /**
-     * Shares the app's resolved sleep nights with the host (version 9, capability sleep): [nights]
+     * Shares the app's resolved sleep nights with the host (version 10, capability sleep): [nights]
      * is every night the app wants shown and replaces what it said before; empty removes them.
-     * Sent now if allowed, else when the host next allows it; against a host older than version 9
+     * Sent now if allowed, else when the host next allows it; against a host older than version 10
      * it is never sent. What does not fit is dropped here.
      */
     fun setSleepNights(nights: OpenLinkSleepNights) {
@@ -331,8 +331,8 @@ class OpenLinkClientCore(
 
     /**
      * Asks the host to show the morning sleep rating question for the night in [prompt] (version
-     * 9, capability sleep). The answer comes on [sleepRatings], once per night. Kept until the host
-     * takes it; a prompt the host cannot take (older than version 9) is dropped and false is
+     * 10, capability sleep). The answer comes on [sleepRatings], once per night. Kept until the host
+     * takes it; a prompt the host cannot take (older than version 10) is dropped and false is
      * returned. True means it was sent or is waiting for the grant.
      */
     fun requestSleepRating(prompt: OpenLinkSleepRatingPrompt): Boolean {
@@ -346,7 +346,7 @@ class OpenLinkClientCore(
     }
 
     /**
-     * Shares the fasting plan with the host (version 10, capability fasting); an empty one clears
+     * Shares the fasting plan with the host (version 11, capability fasting); an empty one clears
      * it. The latest wins, and is sent again on each new connection or grant of this run; the app
      * sends it again in a new run.
      */
@@ -364,9 +364,9 @@ class OpenLinkClientCore(
         flushFasting()
     }
 
-    /** True if the device [deviceId] (any when null) offered [feature] and the host speaks version 9 or later. */
+    /** True if the device [deviceId] (any when null) offered [feature] and the host speaks version 10 or later. */
     fun deviceOffers(deviceId: String?, feature: tech.mmarca.openlink.OpenLinkRecordingFeature): Boolean =
-        (state()?.protocolVersion ?: 1) >= OpenLink.RECORDING_V9_VERSION &&
+        (state()?.protocolVersion ?: 1) >= OpenLink.RECORDING_V10_VERSION &&
             _devices.value.any { (deviceId == null || it.id == deviceId) && feature in it.recordingFeatures }
 
     /**
@@ -436,14 +436,14 @@ class OpenLinkClientCore(
         }
     }
 
-    /** The keys the host offers (version 6); empty without the grant or a host. A throw means the host is gone. */
+    /** The keys the host offers (version 7); empty without the grant or a host. A throw means the host is gone. */
     fun observationKeys(): List<OpenLinkObservationKey> {
         if (!granted(OpenLink.CAPABILITY_OBSERVATIONS)) return emptyList()
         return host?.getObservationKeys().orEmpty()
     }
 
     /**
-     * The observations of [key] (every key when null) after [sinceMillis] (version 7), oldest
+     * The observations of [key] (every key when null) after [sinceMillis] (version 8), oldest
      * first, read page by page until an empty one; empty without the grant or a host. The caller
      * keeps the newest `atMillis` it got as its cursor. A throw means the host is gone.
      */
@@ -514,14 +514,14 @@ class OpenLinkClientCore(
     fun resumeRecording(sessionId: String, atMillis: Long = clock()) = control(sessionId, pause = false, atMillis)
 
     /**
-     * A lap of the recorded workout [sessionId] (version 8), or the next step of its plan. Sent
-     * only when the host speaks version 8 and the workout's device offers
+     * A lap of the recorded workout [sessionId] (version 9), or the next step of its plan. Sent
+     * only when the host speaks version 9 and the workout's device offers
      * [OpenLinkRecordingFeature.LAP]; false when it was not sent. Not kept for a reconnect: a
      * lap is a moment.
      */
     fun lapRecording(sessionId: String): Boolean {
         val recording = recordings[sessionId]?.takeIf { it.records && it.phase == Phase.SENT } ?: return false
-        if (!granted(OpenLink.CAPABILITY_RECORDING) || (state()?.protocolVersion ?: 1) < 8) return false
+        if (!granted(OpenLink.CAPABILITY_RECORDING) || (state()?.protocolVersion ?: 1) < 9) return false
         val deviceId = recording.request.deviceId
         val offered = _devices.value.any { (deviceId == null || it.id == deviceId) && OpenLinkRecordingFeature.LAP in it.recordingFeatures }
         if (!offered) return false
@@ -639,7 +639,7 @@ class OpenLinkClientCore(
     /**
      * [request] as this host may take it: the shadow and the phone GPS only where the device
      * offered [tech.mmarca.openlink.OpenLinkRecordingFeature.SHADOW] and
-     * [tech.mmarca.openlink.OpenLinkRecordingFeature.PHONE_GPS] (which implies a version 9 host);
+     * [tech.mmarca.openlink.OpenLinkRecordingFeature.PHONE_GPS] (which implies a version 10 host);
      * else the workout runs without them. The client can read the same from [deviceOffers] first.
      */
     private fun forHost(request: OpenLinkRecordingRequest): OpenLinkRecordingRequest {

@@ -4,7 +4,7 @@ import android.os.Bundle
 import android.os.Parcel
 import android.os.Parcelable
 
-/** One fast (version 10): it starts at [startMillis] and ends at [endMillis], both absolute epoch milliseconds. */
+/** One fast (version 11): it starts at [startMillis] and ends at [endMillis], both absolute epoch milliseconds. */
 data class OpenLinkFastingWindow(val startMillis: Long, val endMillis: Long) {
     /** Both times real, the end after the start, and no longer than [MAX_DURATION_MILLIS]. */
     val isValid: Boolean
@@ -24,7 +24,7 @@ object OpenLinkFasting {
 }
 
 /**
- * The fasting plan a client shares with the host (version 10, capability `fasting`), client to
+ * The fasting plan a client shares with the host (version 11, capability `fasting`), client to
  * host: the current fast and the coming ones, so the host's wearable runs on without the phone,
  * the preset's [label], and the times to remind of a meal or of water. It replaces what the
  * client said before; an empty one ([isEmpty]) clears it. No food, weight or calorie figure is
@@ -113,7 +113,7 @@ data class OpenLinkFastingPlan(
     }
 }
 
-/** What the person did with the fasting timer on the wearable (version 10). */
+/** What the person did with the fasting timer on the wearable (version 11). */
 enum class OpenLinkFastingAction {
     /** Began a fast now, ahead of or outside the plan. */
     START,
@@ -126,7 +126,7 @@ enum class OpenLinkFastingAction {
 }
 
 /**
- * One such action (version 10, capability `fasting`), host to client: [action] at [atMillis]
+ * One such action (version 11, capability `fasting`), host to client: [action] at [atMillis]
  * (the wearable's clock). [id] names it, chosen once by the wearable or the host, so a client
  * that hears it again applies it once. A host holds it until a client acknowledges it.
  */

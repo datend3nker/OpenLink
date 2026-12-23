@@ -69,7 +69,7 @@ class OpenLinkPlansTest {
     }
 
     @Test
-    fun `plans need version 6`() {
+    fun `plans need version 7`() {
         assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 5)).doesNotContain(OpenLink.CAPABILITY_PLANS)
         assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 6)).contains(OpenLink.CAPABILITY_PLANS)
     }

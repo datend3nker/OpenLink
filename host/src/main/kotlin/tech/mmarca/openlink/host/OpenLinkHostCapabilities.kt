@@ -56,7 +56,7 @@ interface OpenLinkHostCapabilities {
     fun resumeRecording(caller: OpenLinkCaller, sessionId: String, atMillis: Long) = Unit
 
     /**
-     * The owner asks for a lap of [sessionId] (version 8), or the next step of its plan. Handed
+     * The owner asks for a lap of [sessionId] (version 9), or the next step of its plan. Handed
      * on only for a recorded workout the caller owns that is not being stopped; the host app
      * takes it if the device offers [tech.mmarca.openlink.OpenLinkRecordingFeature.LAP].
      * Empty by default.
@@ -114,13 +114,13 @@ interface OpenLinkHostCapabilities {
      */
     fun ecgRecordings(sinceMillis: Long): List<OpenLinkEcgRecording> = emptyList()
 
-    // plans, version 6. A host that keeps none leaves it as it is.
+    // plans, version 7. A host that keeps none leaves it as it is.
     /**
      * Every plan the caller shares, already checked ([OpenLinkPlans.valid]); empty when it shares
      * none. They replace what the caller shared before. No answer goes back.
      */
     fun setPlans(caller: OpenLinkCaller, plans: OpenLinkPlans) = Unit
-    // observations, version 7
+    // observations, version 8
     /**
      * The keys the host offers. A key is offered by being here: a new kind of observation is a
      * new entry, no change of the library. The library answers at most [OpenLinkObservation.MAX_KEYS].
@@ -134,7 +134,7 @@ interface OpenLinkHostCapabilities {
      */
     fun observations(key: String?, sinceMillis: Long): List<OpenLinkObservation> = emptyList()
 
-    // sleep, version 9. A host that shows no sleep leaves them as they are.
+    // sleep, version 10. A host that shows no sleep leaves them as they are.
     /**
      * The nights the caller shares, already checked ([OpenLinkSleepNights.valid]); empty when it
      * shares none. They replace what the caller shared before. No answer goes back.
@@ -149,7 +149,7 @@ interface OpenLinkHostCapabilities {
      */
     fun requestSleepRating(caller: OpenLinkCaller, prompt: OpenLinkSleepRatingPrompt) = Unit
 
-    // fasting, version 10. A host with no fasting timer leaves them as they are.
+    // fasting, version 11. A host with no fasting timer leaves them as they are.
     /**
      * The caller's plan, already checked ([OpenLinkFastingPlan.valid]); empty clears it. It
      * replaces what was said before; the host holds one, the last caller's. No answer goes back.

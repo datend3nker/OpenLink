@@ -9,7 +9,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class OpenLinkV9Test {
+class OpenLinkV10Test {
 
     private fun <T : android.os.Parcelable> roundTrip(value: T, creator: android.os.Parcelable.Creator<T>): T {
         val parcel = Parcel.obtain()
@@ -31,9 +31,9 @@ class OpenLinkV9Test {
     )
 
     @Test
-    fun `sleep starts at 9`() {
-        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 8)).doesNotContain(OpenLink.CAPABILITY_SLEEP)
-        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 9)).contains(OpenLink.CAPABILITY_SLEEP)
+    fun `sleep starts at 10`() {
+        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 9)).doesNotContain(OpenLink.CAPABILITY_SLEEP)
+        assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 10)).contains(OpenLink.CAPABILITY_SLEEP)
     }
 
     @Test
@@ -92,7 +92,7 @@ class OpenLinkV9Test {
     }
 
     @Test
-    fun `a request of version 8 reads as watch GPS without a shadow`() {
+    fun `a request of version 9 reads as watch GPS without a shadow`() {
         val read = roundTrip(OpenLinkRecordingRequest("s1"), OpenLinkRecordingRequest.CREATOR)
 
         assertThat(read.gpsSource).isEqualTo(OpenLinkGpsSource.WATCH)
@@ -158,12 +158,12 @@ class OpenLinkV9Test {
     }
 
     @Test
-    fun `a version 8 peer is sent no phone segments and no shadow figures`() {
+    fun `a version 9 peer is sent no phone segments and no shadow figures`() {
         val seg = OpenLinkPhoneSegment(1_000, 2_000, 10)
         val state = OpenLinkRecordingState("s1", "w1", OpenLinkRecordingPhase.STOPPED, summary = OpenLinkWorkoutSummary(phoneSegments = listOf(seg)))
 
-        assertThat(state.forVersion(8).summary!!.phoneSegments).isEmpty()
-        assertThat(state.forVersion(9).summary!!.phoneSegments).containsExactly(seg)
+        assertThat(state.forVersion(9).summary!!.phoneSegments).isEmpty()
+        assertThat(state.forVersion(10).summary!!.phoneSegments).containsExactly(seg)
         assertThat(OpenLinkLiveMetrics(heartRateBpm = 120, shadowLeadSeconds = 4).withoutShadow()).isEqualTo(OpenLinkLiveMetrics(heartRateBpm = 120))
     }
 }
