@@ -31,8 +31,7 @@ class OpenLinkV9Test {
     )
 
     @Test
-    fun `the protocol is 9 and sleep starts at 9`() {
-        assertThat(OpenLink.PROTOCOL_VERSION).isEqualTo(9)
+    fun `sleep starts at 9`() {
         assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 8)).doesNotContain(OpenLink.CAPABILITY_SLEEP)
         assertThat(OpenLink.usableAt(OpenLink.ALL_CAPABILITIES, 9)).contains(OpenLink.CAPABILITY_SLEEP)
     }

@@ -3,7 +3,7 @@ package tech.mmarca.openlink
 /** The constants both sides of the channel agree on. See docs/spec.md. */
 object OpenLink {
     /** The protocol this library speaks. Both sides send theirs in hello and use the lower. */
-    const val PROTOCOL_VERSION: Int = 9
+    const val PROTOCOL_VERSION: Int = 10
 
     /** The intent action a host's service answers to; the client also names the host's package. */
     const val ACTION_HOST: String = "tech.mmarca.openlink.action.HOST"
@@ -66,6 +66,15 @@ object OpenLink {
     /** The first protocol version that carries [CAPABILITY_SLEEP]. */
     const val SLEEP_VERSION: Int = 9
 
+    /**
+     * Version 10: the client's fasting plan ([OpenLinkFastingPlan]), client to host, and what the
+     * person did with the timer on the wearable ([OpenLinkFastingEvent]), host to client.
+     */
+    const val CAPABILITY_FASTING: String = "fasting"
+
+    /** The first protocol version that carries [CAPABILITY_FASTING]. */
+    const val FASTING_VERSION: Int = 10
+
     /** The first protocol version of the phone-segment, phone-GPS and shadow recording fields. */
     const val RECORDING_V9_VERSION: Int = 9
 
@@ -81,6 +90,7 @@ object OpenLink {
         CAPABILITY_PLANS,
         CAPABILITY_OBSERVATIONS,
         CAPABILITY_SLEEP,
+        CAPABILITY_FASTING,
     )
 
     /** The first protocol version that carries a capability; one not named here is in version 1. */
@@ -93,6 +103,7 @@ object OpenLink {
             CAPABILITY_PLANS to PLANS_VERSION,
             CAPABILITY_OBSERVATIONS to OBSERVATIONS_VERSION,
             CAPABILITY_SLEEP to SLEEP_VERSION,
+            CAPABILITY_FASTING to FASTING_VERSION,
         )
 
     /** The part of [capabilities] that a pair speaking [version] may use. */

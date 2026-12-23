@@ -1,6 +1,7 @@
 package tech.mmarca.openlink;
 
 import tech.mmarca.openlink.OpenLinkState;
+import tech.mmarca.openlink.OpenLinkFastingEvent;
 import tech.mmarca.openlink.OpenLinkProfile;
 import tech.mmarca.openlink.OpenLinkDevice;
 import tech.mmarca.openlink.OpenLinkRecordingState;
@@ -56,4 +57,7 @@ oneway interface IOpenLinkListener {
     // the night epochDay (a local date's day number) with rating 1 to 5, on the wearable or the
     // phone: the first answer is the one, so a night is reported once.
     void onSleepRating(long epochDay, int rating);
+    // version 10. Appended last; capability fasting. What the person did with the fasting timer on
+    // the wearable. Sent again on every new listener until acknowledged (ackFastingEvents).
+    void onFastingEvent(in OpenLinkFastingEvent event);
 }

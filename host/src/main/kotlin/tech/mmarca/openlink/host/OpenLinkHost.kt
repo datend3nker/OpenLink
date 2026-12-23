@@ -18,6 +18,9 @@ import tech.mmarca.openlink.OpenLinkDataWritten
 import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingAction
+import tech.mmarca.openlink.OpenLinkFastingEvent
+import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
@@ -94,6 +97,8 @@ class OpenLinkHost(
             val kept = if (after?.trust == OpenLinkTrust.TRUSTED) after.capabilities else emptySet()
             endSessions(packageName, OpenLinkSessions.SESSION_CAPABILITIES - kept)
             broadcastTo(packageName) { listener, caller -> listener.onStateChanged(stateFor(caller)) }
+            // A grant may be new: what is waiting goes to it.
+            sendFastingEvents(packageName)
         }
         // Stopped workouts kept through a restart wait for their end from here.
         scheduleStopCheck()
@@ -129,6 +134,7 @@ class OpenLinkHost(
                 // What the user decided between this client's hello and now reached no listener:
                 // tell it where it stands.
                 runCatching { listener.onStateChanged(stateFor(caller)) }
+                sendFastingEvents(caller.packageName)
             } else {
                 // A client that stops cleanly clears its listener first: it is gone.
                 left(caller.packageName)
@@ -281,6 +287,27 @@ class OpenLinkHost(
             }
         }
 
+        override fun setFastingPlan(plan: OpenLinkFastingPlan?) = gated(OpenLink.CAPABILITY_FASTING) { caller ->
+            val received = (plan ?: OpenLinkFastingPlan.EMPTY).valid()
+            // A stop no client has applied yet: a plan sent now was made without knowing of it.
+            val stopped = synchronized(fastingEvents) { fastingEvents.values.any { it.action == OpenLinkFastingAction.STOP } }
+            if (stopped && !received.isEmpty) return@gated
+            runCatching { capabilities.setFastingPlan(caller, received) }
+                .onFailure { Log.i(TAG, "the host app refused a fasting plan: ${it.javaClass.simpleName}") }
+        }
+
+        override fun ackFastingEvents(ids: MutableList<String>?) = gated(OpenLink.CAPABILITY_FASTING) { caller ->
+            val valid = ids.orEmpty().take(MAX_FASTING_EVENTS).filter(OpenLinkFastingEvent::isId).distinct()
+            // Only an event that is held can be retired: an unknown id must not block a later one.
+            val held = synchronized(fastingEvents) { valid.filter { it in fastingEvents } }
+            if (held.isEmpty()) return@gated
+            // The host app deletes its copy first: if it throws, the event stays held, is sent
+            // again, and the client's next acknowledgement tries again.
+            runCatching { capabilities.fastingEventsAcknowledged(caller, held) }
+                .onSuccess { retireFastingEvents(held) }
+                .onFailure { Log.i(TAG, "the host app failed on an acknowledgement: ${it.javaClass.simpleName}") }
+        }
+
         override fun getRunDynamics(sinceMillis: Long): List<OpenLinkRunDynamics> =
             gatedValue(OpenLink.CAPABILITY_DYNAMICS, emptyList()) {
                 OpenLinkRunDynamics.page(capabilities.runDynamics(sinceMillis), sinceMillis)
@@ -372,6 +399,67 @@ class OpenLinkHost(
                 .forEach { (day, rating) -> sleepRatings.putIfAbsent(day, rating) }
             while (sleepRatings.size > MAX_RATINGS_KEPT) sleepRatings.pollFirstEntry()
         }
+    }
+
+    /**
+     * The person did [event] with the fasting timer on the wearable. It is held until a client
+     * acknowledges it: sent now to every client with `fasting` at version 10, and again to each
+     * that registers a listener or gains the grant. False if it is not valid, or its id is held
+     * or is among the last [MAX_ACKNOWLEDGED_KEPT] acknowledged in this run. The host app persists it before this call, gives it back
+     * with [restoreFastingEvents] after a restart, and deletes it on
+     * [OpenLinkHostCapabilities.fastingEventsAcknowledged]. At most [MAX_FASTING_EVENTS] are
+     * held; the oldest by time goes first.
+     */
+    fun publishFastingEvent(event: OpenLinkFastingEvent): Boolean {
+        val valid = event.valid() ?: return false
+        val dropped = holdFastingEvent(valid) ?: return false
+        if (dropped.isNotEmpty()) {
+            runCatching { capabilities.fastingEventsDropped(dropped) }
+                .onFailure { Log.i(TAG, "the host app failed on a dropped event: ${it.javaClass.simpleName}") }
+        }
+        if (valid.id in dropped) return false
+        broadcast(OpenLink.CAPABILITY_FASTING, OpenLink.FASTING_VERSION) { it.onFastingEvent(valid) }
+        return true
+    }
+
+    /**
+     * The events the host app kept and no client has acknowledged: called once, when the host app
+     * starts. A client bound already hears them now.
+     */
+    fun restoreFastingEvents(events: List<OpenLinkFastingEvent>) {
+        events.mapNotNull { it.valid() }.sortedBy { it.atMillis }.forEach(::publishFastingEvent)
+    }
+
+    /** The events no client has acknowledged, by id, and the ids acknowledged lately. In memory only. */
+    private val fastingEvents = HashMap<String, OpenLinkFastingEvent>()
+    private val acknowledged = linkedSetOf<String>()
+
+    /** Holds [event]: null if it is known already, else the ids that had to make room, its own if it is the oldest. */
+    private fun holdFastingEvent(event: OpenLinkFastingEvent): List<String>? = synchronized(fastingEvents) {
+        if (event.id in acknowledged || event.id in fastingEvents) return null
+        fastingEvents[event.id] = event
+        buildList {
+            while (fastingEvents.size > MAX_FASTING_EVENTS) {
+                val oldest = fastingEvents.values.minBy { it.atMillis }.id
+                fastingEvents.remove(oldest)
+                add(oldest)
+            }
+        }
+    }
+
+    private fun retireFastingEvents(ids: List<String>) = synchronized(fastingEvents) {
+        ids.forEach {
+            fastingEvents.remove(it)
+            acknowledged.add(it)
+        }
+        while (acknowledged.size > MAX_ACKNOWLEDGED_KEPT) acknowledged.remove(acknowledged.first())
+    }
+
+    private fun sendFastingEvents(packageName: String) {
+        // Copied first: the listener lock is never taken while the events are locked.
+        val held = synchronized(fastingEvents) { fastingEvents.values.sortedBy { it.atMillis } }
+        if (held.isEmpty() || core.versionOf(packageName) < OpenLink.FASTING_VERSION) return
+        broadcastTo(packageName, OpenLink.CAPABILITY_FASTING) { listener, _ -> held.forEach(listener::onFastingEvent) }
     }
 
     fun publishDevices(devices: List<OpenLinkDevice>) =
@@ -599,5 +687,11 @@ class OpenLinkHost(
         const val STOP_CHECK_MILLIS = 60_000L
 
         const val MAX_RATINGS_KEPT = 32
+
+        /** Unacknowledged fasting events held. */
+        const val MAX_FASTING_EVENTS = 32
+
+        /** Acknowledged ids remembered, so a wearable that sends one again opens nothing. */
+        const val MAX_ACKNOWLEDGED_KEPT = 256
     }
 }

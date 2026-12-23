@@ -16,6 +16,9 @@ import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTile
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingAction
+import tech.mmarca.openlink.OpenLinkFastingEvent
+import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkHello
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
@@ -143,6 +146,27 @@ class OpenLinkClientCore(
     val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = _sleepRatings.asSharedFlow()
     private val answeredNights = linkedSetOf<Long>()
 
+    private val _fastingEvents = MutableSharedFlow<OpenLinkFastingEvent>(replay = MAX_FASTING_EVENTS, extraBufferCapacity = MAX_FASTING_EVENTS, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * What the person did with the fasting timer on the host's wearable (version 10); an id is not
+     * repeated while it is among the last [MAX_FASTING_EVENTS]. A late collector gets the last ones replayed. Apply one, keep that by its id, then
+     * call [ackFastingEvent], and only then send a new plan: until then the host holds it and sends it again after a restart.
+     */
+    val fastingEvents: SharedFlow<OpenLinkFastingEvent> = _fastingEvents.asSharedFlow()
+    private val ackedFastingIds = linkedSetOf<String>()
+
+    /** Acknowledgements the host has not taken yet. */
+    private val pendingAcks = linkedSetOf<String>()
+
+    /**
+     * The latest fasting plan, and whether it was handed to this host under the present grant. The
+     * call is oneway and may be refused, so it is kept and handed over again after a new
+     * connection or grant.
+     */
+    private var fastingPlan: OpenLinkFastingPlan? = null
+    private var fastingPlanSent = false
+
     private val _liveBatches = MutableSharedFlow<OpenLinkLiveBatch>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = _liveBatches.asSharedFlow()
 
@@ -256,12 +280,14 @@ class OpenLinkClientCore(
 
     /** The binding broke; keep the wishes for the next connection. */
     fun onDisconnected() {
+        fastingPlanSent = false
         host = null
         if (_status.value != OpenLinkStatus.Stopped) _status.value = OpenLinkStatus.Connecting
     }
 
     /** Bound: say hello, register [listener], and catch up. Throws if the host died meanwhile. */
     fun onConnected(host: IOpenLinkHost, listener: IOpenLinkListener) {
+        fastingPlanSent = false
         this.host = host
         val state = host.hello(OpenLinkHello(OpenLink.PROTOCOL_VERSION, appVersion, requestedCapabilities))
         host.setListener(listener)
@@ -317,6 +343,25 @@ class OpenLinkClientCore(
         while (pendingPrompts.size > OpenLinkSleepNights.MAX_NIGHTS) pendingPrompts.remove(pendingPrompts.keys.first())
         flushSleep()
         return true
+    }
+
+    /**
+     * Shares the fasting plan with the host (version 10, capability fasting); an empty one clears
+     * it. The latest wins, and is sent again on each new connection or grant of this run; the app
+     * sends it again in a new run.
+     */
+    fun setFastingPlan(plan: OpenLinkFastingPlan) {
+        fastingPlan = plan.valid()
+        fastingPlanSent = false
+        flushFasting()
+    }
+
+    /** The app has applied the event [id] of [fastingEvents] and kept that: the host may forget it. */
+    fun ackFastingEvent(id: String) {
+        if (!OpenLinkFastingEvent.isId(id)) return
+        ackedFastingIds.remember(id)
+        pendingAcks.remember(id)
+        flushFasting()
     }
 
     /** True if the device [deviceId] (any when null) offered [feature] and the host speaks version 9 or later. */
@@ -539,6 +584,7 @@ class OpenLinkClientCore(
         // the grant is newly there; after that its publishes keep them current.
         if (state.has(OpenLink.CAPABILITY_PLANS)) flushPlans()
         if (state.has(OpenLink.CAPABILITY_SLEEP)) flushSleep()
+        if (state.has(OpenLink.CAPABILITY_FASTING)) flushFasting() else fastingPlanSent = false
         if (state.has(OpenLink.CAPABILITY_SETTINGS)) {
             if (before?.has(OpenLink.CAPABILITY_SETTINGS) != true) _hostSettings.value = host.settings?.checked() ?: OpenLinkSettings.EMPTY
             flushSettings()
@@ -651,6 +697,29 @@ class OpenLinkClientCore(
                 pendingPrompts.remove(it.epochDay)
             }
         }
+    }
+
+    private fun flushFasting() {
+        if (!granted(OpenLink.CAPABILITY_FASTING)) return
+        val host = host ?: return
+        // The host reads at most as many ids a call as it holds events.
+        for (batch in pendingAcks.toList().chunked(MAX_FASTING_EVENTS)) {
+            host.ackFastingEvents(batch)
+            pendingAcks.removeAll(batch.toSet())
+        }
+        // After the acknowledgements: the host takes no plan while a stop is unacknowledged.
+        val plan = fastingPlan
+        if (plan != null && !fastingPlanSent) {
+            host.setFastingPlan(plan)
+            fastingPlanSent = true
+        }
+    }
+
+    /** Adds [id] as the newest, and keeps the set bounded. */
+    private fun LinkedHashSet<String>.remember(id: String) {
+        remove(id)
+        add(id)
+        while (size > MAX_FASTING_IDS_KEPT) remove(first())
     }
 
     private fun flushPlans() {
@@ -775,6 +844,19 @@ class OpenLinkClientCore(
             _sleepRatings.tryEmit(OpenLinkSleepAnswer(epochDay, rating))
         }
 
+        /** What was done on the wearable; one acknowledged already is acknowledged again, its first word lost. */
+        fun onFastingEvent(event: OpenLinkFastingEvent) {
+            if (!granted(OpenLink.CAPABILITY_FASTING)) return
+            val valid = event.valid() ?: return
+            if (valid.id in ackedFastingIds) {
+                ackFastingEvent(valid.id)
+            } else if (_fastingEvents.replayCache.none { it.id == valid.id }) {
+                // The plan from before a stop is not sent again; the app sends one if it wants to.
+                if (valid.action == OpenLinkFastingAction.STOP) fastingPlan = null
+                _fastingEvents.tryEmit(valid)
+            }
+        }
+
         fun onDataWritten(written: OpenLinkDataWritten) {
             if (granted(OpenLink.CAPABILITY_DEVICES)) _dataWritten.tryEmit(written)
         }
@@ -788,6 +870,12 @@ class OpenLinkClientCore(
     private companion object {
         /** Nights whose answer was passed on, kept so a repeat is not; far beyond the host's own 32. */
         const val MAX_ANSWERED_KEPT = 1024
+
+        /** As many fasting events as a host holds are replayed. */
+        const val MAX_FASTING_EVENTS = 32
+
+        /** Ids of fasting events remembered, far beyond what a host holds. */
+        const val MAX_FASTING_IDS_KEPT = 256
 
         /** How many ended recorded workouts are remembered for a later, fuller end. */
         const val MAX_ENDED = 16

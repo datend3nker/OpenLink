@@ -3,6 +3,7 @@ package tech.mmarca.openlink.host
 import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkObservation
 import tech.mmarca.openlink.OpenLinkObservationKey
@@ -147,4 +148,25 @@ interface OpenLinkHostCapabilities {
      * The host app reports the answer with [OpenLinkHost.publishSleepRating].
      */
     fun requestSleepRating(caller: OpenLinkCaller, prompt: OpenLinkSleepRatingPrompt) = Unit
+
+    // fasting, version 10. A host with no fasting timer leaves them as they are.
+    /**
+     * The caller's plan, already checked ([OpenLinkFastingPlan.valid]); empty clears it. It
+     * replaces what was said before; the host holds one, the last caller's. No answer goes back.
+     */
+    fun setFastingPlan(caller: OpenLinkCaller, plan: OpenLinkFastingPlan) = Unit
+
+    /**
+     * A client has applied these events: delete them from what the host app keeps for
+     * [OpenLinkHost.restoreFastingEvents], before returning; if it throws, the events stay held
+     * and a later acknowledgement calls again. An id it no longer keeps is nothing to do.
+     */
+    fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) = Unit
+
+    /**
+     * These events made room for newer ones, unacknowledged: delete them from what the host app
+     * keeps for [OpenLinkHost.restoreFastingEvents]. A wearable may send a dropped one again:
+     * keep the storing and deleting of one id in order.
+     */
+    fun fastingEventsDropped(ids: List<String>) = Unit
 }
