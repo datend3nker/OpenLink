@@ -103,7 +103,7 @@ class OpenLinkHostCoreTest {
 
     @Test
     fun `a newer protocol speaks this side's version`() {
-        assertThat(core().hello(vitals, OpenLinkHello(protocolVersion = 9)).protocolVersion).isEqualTo(OpenLink.PROTOCOL_VERSION)
+        assertThat(core().hello(vitals, OpenLinkHello(protocolVersion = OpenLink.PROTOCOL_VERSION + 1)).protocolVersion).isEqualTo(OpenLink.PROTOCOL_VERSION)
     }
 
     @Test

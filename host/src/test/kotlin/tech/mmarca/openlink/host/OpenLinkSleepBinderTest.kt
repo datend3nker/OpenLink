@@ -43,6 +43,7 @@ class OpenLinkSleepBinderTest {
 
     private class Listener : IOpenLinkListener.Stub() {
         val ratings = mutableListOf<Pair<Long, Int>>()
+        override fun onFastingEvent(event: tech.mmarca.openlink.OpenLinkFastingEvent?) = Unit
         override fun onSleepRating(epochDay: Long, rating: Int) { ratings += epochDay to rating }
         override fun onStateChanged(state: OpenLinkState?) = Unit
         override fun onProfileChanged(profile: tech.mmarca.openlink.OpenLinkProfile?) = Unit

@@ -58,6 +58,10 @@ class OpenLinkClientCoreTest {
         val started = mutableListOf<OpenLinkRecordingRequest>()
         val sentNights = mutableListOf<tech.mmarca.openlink.OpenLinkSleepNights>()
         val prompts = mutableListOf<tech.mmarca.openlink.OpenLinkSleepRatingPrompt>()
+        val sentFastingPlans = mutableListOf<tech.mmarca.openlink.OpenLinkFastingPlan>()
+        val acks = mutableListOf<List<String>>()
+        override fun setFastingPlan(plan: tech.mmarca.openlink.OpenLinkFastingPlan?) { sentFastingPlans += plan!! }
+        override fun ackFastingEvents(ids: MutableList<String>?) { acks += ids!!.toList() }
         override fun setSleepNights(nights: tech.mmarca.openlink.OpenLinkSleepNights?) { sentNights += nights ?: return }
         override fun requestSleepRating(prompt: tech.mmarca.openlink.OpenLinkSleepRatingPrompt?) { prompts += prompt ?: return }
         override fun startRecording(request: OpenLinkRecordingRequest?) { calls += "start:${request?.sessionId}"; started += request ?: return }
@@ -121,6 +125,7 @@ class OpenLinkClientCoreTest {
     )
 
     private object NoListener : IOpenLinkListener {
+        override fun onFastingEvent(event: tech.mmarca.openlink.OpenLinkFastingEvent?) = Unit
         override fun onStateChanged(state: OpenLinkState?) = Unit
         override fun onProfileChanged(profile: OpenLinkProfile?) = Unit
         override fun onDevicesChanged(devices: MutableList<OpenLinkDevice>?) = Unit
@@ -1183,5 +1188,40 @@ class OpenLinkClientCoreTest {
         core.onConnected(host, NoListener)
 
         assertThat(host.prompts).containsExactly(prompt)
+    }
+
+    private fun fastingEvent(id: String) = tech.mmarca.openlink.OpenLinkFastingEvent(id, tech.mmarca.openlink.OpenLinkFastingAction.BREAK, 1_000)
+
+    @Test
+    fun `a fasting plan waits for the grant, the latest wins`() {
+        val host = FakeHost(trusted.copy(grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_FASTING))
+        core.onConnected(host, NoListener)
+
+        core.setFastingPlan(tech.mmarca.openlink.OpenLinkFastingPlan(label = "14:10", waterReminderMillis = listOf(1)))
+        core.setFastingPlan(tech.mmarca.openlink.OpenLinkFastingPlan.EMPTY)
+        assertThat(host.sentFastingPlans).isEmpty()
+        core.events.onStateChanged(trusted)
+
+        assertThat(host.sentFastingPlans).containsExactly(tech.mmarca.openlink.OpenLinkFastingPlan.EMPTY)
+    }
+
+    @Test
+    fun `a fasting event is passed on once, its ack held for the host and repeated if it comes again`() {
+        val host = FakeHost(trusted)
+        core.onConnected(host, NoListener)
+
+        core.events.onFastingEvent(fastingEvent("a"))
+        core.events.onFastingEvent(fastingEvent("a"))
+        core.events.onFastingEvent(fastingEvent("not an id"))
+        assertThat(core.fastingEvents.replayCache).containsExactly(fastingEvent("a"))
+
+        core.onDisconnected()
+        core.ackFastingEvent("a")
+        assertThat(host.acks).isEmpty()
+        core.onConnected(host, NoListener)
+        core.events.onFastingEvent(fastingEvent("a"))
+
+        assertThat(host.acks).containsExactly(listOf("a"), listOf("a"))
+        assertThat(core.fastingEvents.replayCache).hasSize(1)
     }
 }

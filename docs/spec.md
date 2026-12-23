@@ -95,7 +95,7 @@ The host keeps, per client package, a record:
 | `packageName` | the client |
 | `signerSha256` | the signing certificate the trust was given to |
 | `state` | `PENDING`, `TRUSTED`, `BLOCKED` |
-| `capabilities` | the granted subset of `profile`, `devices`, `recording`, `live`, `settings`, `elevation`, `dynamics`, `ecg`, `observations` |
+| `capabilities` | the granted subset of `profile`, `devices`, `recording`, `live`, `settings`, `elevation`, `dynamics`, `ecg`, `observations`, `sleep`, `fasting` |
 | `updatedAt` | when the trust last changed |
 | `lastSeenAt` | when the client last said hello or went away |
 | `profileReceivedAt` | when the host last took a body profile from it |
@@ -149,6 +149,7 @@ The consent screen names each capability in plain words:
 | `plans` | "Give OpenWatch your running plans, to run on your watch without your phone" |
 | `observations` | "Read what your watch and OpenWatch noted, such as your morning sleep rating" |
 | `sleep` | "Show your nights on your watch, and ask your morning sleep rating there" |
+| `fasting` | "Show your fasting times and reminders on your watch, and hear when you start or end a fast there" |
 
 ### What the host shows
 
@@ -199,6 +200,9 @@ interface IOpenLinkHost {
     // sleep, version 9 (appended last)
     oneway void setSleepNights(in OpenLinkSleepNights nights);
     oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
+    // fasting, version 10 (appended last)
+    oneway void setFastingPlan(in OpenLinkFastingPlan plan);
+    oneway void ackFastingEvents(in List<String> ids);
 }
 
 oneway interface IOpenLinkListener {
@@ -217,6 +221,8 @@ oneway interface IOpenLinkListener {
     void onRecordingMetrics(String sessionId, in OpenLinkLiveMetrics metrics);   // capability recording
     // version 9 (appended last), sent only to a client that negotiated version 9
     void onSleepRating(long epochDay, int rating);                     // capability sleep
+    // version 10 (appended last), sent only to a client that negotiated version 10
+    void onFastingEvent(in OpenLinkFastingEvent event);               // capability fasting
 }
 ```
 
@@ -359,9 +365,53 @@ observation `sleep.rating` (version 7) for a client that reads, as before.
   as in version 8.
 - An unknown name in `recordingFeatures` is skipped by an older reader, as in version 8.
 
+### Version 10
+
+**Fasting (`fasting`).** A capability of its own with its own consent line and revoke switch:
+"Show your fasting times and reminders on your watch, and hear when you start or end a fast
+there". No food, weight, calorie or health figure crosses the link for it. The client plans; the
+host shows and reminds; neither side's wearable computes a plan.
+
+**The plan to the host.** `setFastingPlan(OpenLinkFastingPlan)` carries, as absolute epoch
+milliseconds, so the wearable runs on without the phone:
+
+- `windows`: the current fast and the coming ones, at most 14, each `startMillis` to `endMillis`.
+  A window that ends at or before its start, lasts over 48 h or overlaps an earlier one is dropped.
+  The 48 h bound keeps out nonsense; what is safe to offer is the client's to decide.
+- `label`: the preset's name, at most 32 characters, no control characters; may be empty.
+- `mealReminderMillis`, `waterReminderMillis`: optional, at most 64 and 128, sorted, each once.
+
+A plan replaces the one before; a plan with no window and no reminder clears it. The host holds
+one plan, the last caller's, and persists it itself. The client library keeps an unsent plan until
+the host takes it; the app sends its plan again in a new run.
+
+**What was done on the wearable.** `onFastingEvent(OpenLinkFastingEvent(id, action, atMillis))`:
+`START` (a fast begun now, outside the plan), `BREAK` (the running fast ended early, later ones
+stand) or `STOP` (the timer turned off until a new plan). `id` is 1 to 64 letters, digits, `-` or
+`_`, chosen once by the wearable or the host; `atMillis` is the wearable's clock. A reader drops
+an action it does not know.
+
+- The host holds an event until a client acknowledges it with `ackFastingEvents(ids)`, at most 32,
+  the oldest by time dropped first. It sends it when it happens to every client with `fasting` at
+  version 10, and again, oldest first, whenever such a client registers a listener or gains the
+  grant. The first acknowledgement, from any client, ends it.
+- A client applies an event **once by its id**, keeps that, then acknowledges. The library passes
+  an id to `fastingEvents` once a run, holds an acknowledgement until the host takes it, and
+  repeats it if the host sends the event again.
+- The host library keeps events in memory only. The host app persists one before
+  `publishFastingEvent`, gives the kept ones back with `restoreFastingEvents` when it starts, and
+  deletes them on `fastingEventsAcknowledged`. After a restart the library no longer knows which
+  ids were acknowledged, so a host app whose wearable may send an event again keeps those too.
+- After acting on an event the client sends a new plan; the event itself changes nothing on the
+  phone's side of the host.
+
+**Compatibility.** An old client (9) never asks for `fasting` and hears no `onFastingEvent`. A new
+client with an old host (9): `usableAt` drops `fasting`, so the library sends neither call.
+
 ### Versioning
 
-`protocolVersion` is an integer, 9 in this version. Version 9 adds the `sleep` capability, `setSleepNights`,
+`protocolVersion` is an integer, 10 in this version. Version 10 adds the `fasting` capability,
+`setFastingPlan`, `ackFastingEvents` and `onFastingEvent` (see Version 10 above). Version 9 adds the `sleep` capability, `setSleepNights`,
 `requestSleepRating` and `onSleepRating`, the recording features `PHONE_SEGMENTS`, `PHONE_GPS` and
 `SHADOW`, the request fields `gpsSource` and `shadow`, the summary's `phoneSegments` and the shadow
 fields of `OpenLinkLiveMetrics` (see Version 9 below); the compatibility rules are there. Version 8 adds `lapRecording`,

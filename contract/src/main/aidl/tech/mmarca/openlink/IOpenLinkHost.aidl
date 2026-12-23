@@ -3,6 +3,7 @@ package tech.mmarca.openlink;
 import tech.mmarca.openlink.IOpenLinkListener;
 import tech.mmarca.openlink.OpenLinkSleepNights;
 import tech.mmarca.openlink.OpenLinkSleepRatingPrompt;
+import tech.mmarca.openlink.OpenLinkFastingPlan;
 import tech.mmarca.openlink.OpenLinkHello;
 import tech.mmarca.openlink.OpenLinkState;
 import tech.mmarca.openlink.OpenLinkProfile;
@@ -88,4 +89,10 @@ interface IOpenLinkHost {
     // sleep, version 9. The caller has computed the night prompt.epochDay and asks the host to put
     // the morning question on its wearable. The answer is onSleepRating, once per epochDay.
     oneway void requestSleepRating(in OpenLinkSleepRatingPrompt prompt);
+    // fasting, version 10 (appended last; capability fasting). The caller's current and coming
+    // fasts; they replace what it shared before, and an empty plan clears them.
+    oneway void setFastingPlan(in OpenLinkFastingPlan plan);
+    // fasting, version 10. The caller has applied and kept these events (onFastingEvent); the host
+    // forgets them.
+    oneway void ackFastingEvents(in List<String> ids);
 }

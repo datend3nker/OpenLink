@@ -27,6 +27,8 @@ import tech.mmarca.openlink.OpenLinkDevice
 import tech.mmarca.openlink.OpenLinkEcgRecording
 import tech.mmarca.openlink.OpenLinkElevationTile
 import tech.mmarca.openlink.OpenLinkElevationTiles
+import tech.mmarca.openlink.OpenLinkFastingEvent
+import tech.mmarca.openlink.OpenLinkFastingPlan
 import tech.mmarca.openlink.OpenLinkLiveBatch
 import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkObservation
@@ -89,6 +91,8 @@ class OpenLinkClient(
     val recordingMetrics: SharedFlow<OpenLinkSessionMetrics> = core.recordingMetrics
     /** The answers to the morning sleep rating question (version 9). See [OpenLinkClientCore.sleepRatings]. */
     val sleepRatings: SharedFlow<OpenLinkSleepAnswer> = core.sleepRatings
+    /** What the person did with the fasting timer on the wearable (version 10). See [OpenLinkClientCore.fastingEvents]. */
+    val fastingEvents: SharedFlow<OpenLinkFastingEvent> = core.fastingEvents
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = core.liveBatches
     val dataWritten: SharedFlow<OpenLinkDataWritten> = core.dataWritten
     val profileExchangedAtMillis: StateFlow<Long> = core.profileExchangedAtMillis
@@ -106,6 +110,7 @@ class OpenLinkClient(
         override fun onRecordingMetrics(sessionId: String?, metrics: OpenLinkLiveMetrics?) =
             post { core.events.onRecordingMetrics(sessionId ?: return@post, metrics ?: return@post) }
         override fun onSleepRating(epochDay: Long, rating: Int) = post { core.events.onSleepRating(epochDay, rating) }
+        override fun onFastingEvent(event: OpenLinkFastingEvent?) = call { core.events.onFastingEvent(event ?: return@call) }
         override fun onLiveSamples(batch: OpenLinkLiveBatch?) = post { core.events.onLiveSamples(batch ?: return@post) }
         override fun onDataWritten(written: OpenLinkDataWritten?) = post { core.events.onDataWritten(written ?: return@post) }
         override fun onSettingsChanged(settings: OpenLinkSettings?) = post { core.events.onSettingsChanged(settings ?: return@post) }
@@ -211,6 +216,12 @@ class OpenLinkClient(
 
     /** Whether the device offers [feature] (version 9 flags), to decide the shadow or phone GPS before starting. */
     fun deviceOffers(deviceId: String?, feature: OpenLinkRecordingFeature): Boolean = core.deviceOffers(deviceId, feature)
+
+    /** Shares the fasting plan (version 10, capability fasting). See [OpenLinkClientCore.setFastingPlan]. */
+    fun setFastingPlan(plan: OpenLinkFastingPlan) = call { core.setFastingPlan(plan) }
+
+    /** The app has applied and kept a fasting event. See [OpenLinkClientCore.ackFastingEvent]. */
+    fun ackFastingEvent(id: String) = call { core.ackFastingEvent(id) }
 
     /**
      * Shares the app's elevation tiles with the host: every tile it holds, and how to open one
