@@ -148,19 +148,23 @@ class OpenLinkClientCore(
     private val _fastingEvents = MutableSharedFlow<OpenLinkFastingEvent>(replay = MAX_FASTING_EVENTS, extraBufferCapacity = MAX_FASTING_EVENTS, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
-     * What the person did with the fasting timer on the host's wearable (version 10), each id once
-     * a run; a late collector gets the last ones replayed. Apply one, keep that by its id, then
+     * What the person did with the fasting timer on the host's wearable (version 10); an id is not
+     * repeated while it is among the last [MAX_FASTING_EVENTS]. A late collector gets the last ones replayed. Apply one, keep that by its id, then
      * call [ackFastingEvent]: until then the host holds it and sends it again after a restart.
      */
     val fastingEvents: SharedFlow<OpenLinkFastingEvent> = _fastingEvents.asSharedFlow()
-    private val heardFastingIds = linkedSetOf<String>()
     private val ackedFastingIds = linkedSetOf<String>()
 
     /** Acknowledgements the host has not taken yet. */
     private val pendingAcks = linkedSetOf<String>()
 
-    /** The fasting plan the host has not taken yet; the latest wins. */
-    private var pendingFastingPlan: OpenLinkFastingPlan? = null
+    /**
+     * The latest fasting plan, and whether it was handed to this host under the present grant. The
+     * call is oneway and may be refused, so it is kept and handed over again after a new
+     * connection or grant.
+     */
+    private var fastingPlan: OpenLinkFastingPlan? = null
+    private var fastingPlanSent = false
 
     private val _liveBatches = MutableSharedFlow<OpenLinkLiveBatch>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val liveBatches: SharedFlow<OpenLinkLiveBatch> = _liveBatches.asSharedFlow()
@@ -275,6 +279,7 @@ class OpenLinkClientCore(
 
     /** The binding broke; keep the wishes for the next connection. */
     fun onDisconnected() {
+        fastingPlanSent = false
         host = null
         if (_status.value != OpenLinkStatus.Stopped) _status.value = OpenLinkStatus.Connecting
     }
@@ -340,10 +345,12 @@ class OpenLinkClientCore(
 
     /**
      * Shares the fasting plan with the host (version 10, capability fasting); an empty one clears
-     * it. Kept until the host takes it, the latest wins; the app sends it again in a new run.
+     * it. The latest wins, and is sent again on each new connection or grant of this run; the app
+     * sends it again in a new run.
      */
     fun setFastingPlan(plan: OpenLinkFastingPlan) {
-        pendingFastingPlan = plan.valid()
+        fastingPlan = plan.valid()
+        fastingPlanSent = false
         flushFasting()
     }
 
@@ -575,7 +582,7 @@ class OpenLinkClientCore(
         // the grant is newly there; after that its publishes keep them current.
         if (state.has(OpenLink.CAPABILITY_PLANS)) flushPlans()
         if (state.has(OpenLink.CAPABILITY_SLEEP)) flushSleep()
-        if (state.has(OpenLink.CAPABILITY_FASTING)) flushFasting()
+        if (state.has(OpenLink.CAPABILITY_FASTING)) flushFasting() else fastingPlanSent = false
         if (state.has(OpenLink.CAPABILITY_SETTINGS)) {
             if (before?.has(OpenLink.CAPABILITY_SETTINGS) != true) _hostSettings.value = host.settings?.checked() ?: OpenLinkSettings.EMPTY
             flushSettings()
@@ -693,10 +700,15 @@ class OpenLinkClientCore(
     private fun flushFasting() {
         if (!granted(OpenLink.CAPABILITY_FASTING)) return
         val host = host ?: return
-        pendingFastingPlan?.let { host.setFastingPlan(it); pendingFastingPlan = null }
-        if (pendingAcks.isNotEmpty()) {
-            host.ackFastingEvents(pendingAcks.toList())
-            pendingAcks.clear()
+        val plan = fastingPlan
+        if (plan != null && !fastingPlanSent) {
+            host.setFastingPlan(plan)
+            fastingPlanSent = true
+        }
+        // The host reads at most as many ids a call as it holds events.
+        for (batch in pendingAcks.toList().chunked(MAX_FASTING_EVENTS)) {
+            host.ackFastingEvents(batch)
+            pendingAcks.removeAll(batch.toSet())
         }
     }
 
@@ -835,8 +847,7 @@ class OpenLinkClientCore(
             val valid = event.valid() ?: return
             if (valid.id in ackedFastingIds) {
                 ackFastingEvent(valid.id)
-            } else if (valid.id !in heardFastingIds) {
-                heardFastingIds.remember(valid.id)
+            } else if (_fastingEvents.replayCache.none { it.id == valid.id }) {
                 _fastingEvents.tryEmit(valid)
             }
         }

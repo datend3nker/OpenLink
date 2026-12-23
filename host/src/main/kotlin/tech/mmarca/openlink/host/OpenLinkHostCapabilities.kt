@@ -158,7 +158,8 @@ interface OpenLinkHostCapabilities {
 
     /**
      * A client has applied these events: delete them from what the host app keeps for
-     * [OpenLinkHost.restoreFastingEvents]. An id it no longer keeps is nothing to do.
+     * [OpenLinkHost.restoreFastingEvents], before returning; if it throws, the events stay held
+     * and a later acknowledgement calls again. An id it no longer keeps is nothing to do.
      */
     fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) = Unit
 }

@@ -1224,4 +1224,21 @@ class OpenLinkClientCoreTest {
         assertThat(host.acks).containsExactly(listOf("a"), listOf("a"))
         assertThat(core.fastingEvents.replayCache).hasSize(1)
     }
+
+    @Test
+    fun `the latest plan is sent again after a new grant or connection, acks in batches of 32`() {
+        val host = FakeHost(trusted)
+        val plan = tech.mmarca.openlink.OpenLinkFastingPlan(label = "14:10", waterReminderMillis = listOf(1))
+        (1..40).forEach { core.ackFastingEvent("e$it") }
+        core.setFastingPlan(plan)
+        core.onConnected(host, NoListener)
+        assertThat(host.acks.map { it.size }).containsExactly(32, 8).inOrder()
+
+        core.events.onStateChanged(trusted.copy(grantedCapabilities = OpenLink.ALL_CAPABILITIES - OpenLink.CAPABILITY_FASTING))
+        core.events.onStateChanged(trusted)
+        core.onDisconnected()
+        core.onConnected(host, NoListener)
+
+        assertThat(host.sentFastingPlans).containsExactly(plan, plan, plan)
+    }
 }

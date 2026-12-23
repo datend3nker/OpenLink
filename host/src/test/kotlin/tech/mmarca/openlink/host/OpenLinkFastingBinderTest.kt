@@ -39,7 +39,11 @@ class OpenLinkFastingBinderTest {
         val plans = mutableListOf<OpenLinkFastingPlan>()
         val acks = mutableListOf<List<String>>()
         override fun setFastingPlan(caller: OpenLinkCaller, plan: OpenLinkFastingPlan) { plans += plan }
-        override fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) { acks += ids }
+        var failAcks = false
+        override fun fastingEventsAcknowledged(caller: OpenLinkCaller, ids: List<String>) {
+            check(!failAcks)
+            acks += ids
+        }
     }
 
     private class Listener : IOpenLinkListener.Stub() {
@@ -150,5 +154,22 @@ class OpenLinkFastingBinderTest {
         host.binder.setListener(listener)
 
         assertThat(listener.events).isEqualTo((9L..40L).map { "e$it" })
+    }
+
+    @Test
+    fun `an acknowledgement the host app fails on keeps the event, an unknown id blocks nothing`() {
+        val host = host(listen = false)
+        host.binder.ackFastingEvents(mutableListOf("a"))
+        assertThat(host.publishFastingEvent(event("a"))).isTrue()
+
+        capabilities.failAcks = true
+        host.binder.ackFastingEvents(mutableListOf("a"))
+        assertThat(host.publishFastingEvent(event("a"))).isFalse()
+        capabilities.failAcks = false
+        host.binder.ackFastingEvents(mutableListOf("a"))
+
+        assertThat(capabilities.acks).containsExactly(listOf("a"))
+        host.binder.setListener(listener)
+        assertThat(listener.events).isEmpty()
     }
 }

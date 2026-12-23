@@ -382,8 +382,9 @@ milliseconds, so the wearable runs on without the phone:
 - `mealReminderMillis`, `waterReminderMillis`: optional, at most 64 and 128, sorted, each once.
 
 A plan replaces the one before; a plan with no window and no reminder clears it. The host holds
-one plan, the last caller's, and persists it itself. The client library keeps an unsent plan until
-the host takes it; the app sends its plan again in a new run.
+one plan, the last caller's, and persists it itself. The call is best effort, with no answer: the
+client library keeps the latest plan and sends it again on each new connection or grant of the
+run, and the app sends its plan again in a new run.
 
 **What was done on the wearable.** `onFastingEvent(OpenLinkFastingEvent(id, action, atMillis))`:
 `START` (a fast begun now, outside the plan), `BREAK` (the running fast ended early, later ones
@@ -394,13 +395,14 @@ an action it does not know.
 - The host holds an event until a client acknowledges it with `ackFastingEvents(ids)`, at most 32,
   the oldest by time dropped first. It sends it when it happens to every client with `fasting` at
   version 10, and again, oldest first, whenever such a client registers a listener or gains the
-  grant. The first acknowledgement, from any client, ends it.
+  grant. The first acknowledgement, from any client, ends it; an id that is not held is ignored.
 - A client applies an event **once by its id**, keeps that, then acknowledges. The library passes
-  an id to `fastingEvents` once a run, holds an acknowledgement until the host takes it, and
+  an id to `fastingEvents` once while it is among the last 32, holds an acknowledgement until the host takes it, and
   repeats it if the host sends the event again.
 - The host library keeps events in memory only. The host app persists one before
   `publishFastingEvent`, gives the kept ones back with `restoreFastingEvents` when it starts, and
-  deletes them on `fastingEventsAcknowledged`. After a restart the library no longer knows which
+  deletes them on `fastingEventsAcknowledged` before returning; if that throws, the event stays
+  held for another acknowledgement. After a restart the library no longer knows which
   ids were acknowledged, so a host app whose wearable may send an event again keeps those too.
 - After acting on an event the client sends a new plan; the event itself changes nothing on the
   phone's side of the host.

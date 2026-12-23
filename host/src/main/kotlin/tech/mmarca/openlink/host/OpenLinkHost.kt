@@ -294,15 +294,13 @@ class OpenLinkHost(
 
         override fun ackFastingEvents(ids: MutableList<String>?) = gated(OpenLink.CAPABILITY_FASTING) { caller ->
             val valid = ids.orEmpty().take(MAX_FASTING_EVENTS).filter(OpenLinkFastingEvent::isId).distinct()
-            if (valid.isEmpty()) return@gated
-            synchronized(fastingEvents) {
-                valid.forEach {
-                    fastingEvents.remove(it)
-                    acknowledged.add(it)
-                }
-                while (acknowledged.size > MAX_FASTING_EVENTS) acknowledged.remove(acknowledged.first())
-            }
-            runCatching { capabilities.fastingEventsAcknowledged(caller, valid) }
+            // Only an event that is held can be retired: an unknown id must not block a later one.
+            val held = synchronized(fastingEvents) { valid.filter { it in fastingEvents } }
+            if (held.isEmpty()) return@gated
+            // The host app deletes its copy first: if it throws, the event stays held, is sent
+            // again, and the client's next acknowledgement tries again.
+            runCatching { capabilities.fastingEventsAcknowledged(caller, held) }
+                .onSuccess { retireFastingEvents(held) }
                 .onFailure { Log.i(TAG, "the host app failed on an acknowledgement: ${it.javaClass.simpleName}") }
         }
 
@@ -432,6 +430,14 @@ class OpenLinkHost(
         fastingEvents[event.id] = event
         while (fastingEvents.size > MAX_FASTING_EVENTS) fastingEvents.remove(fastingEvents.values.minBy { it.atMillis }.id)
         event.id in fastingEvents
+    }
+
+    private fun retireFastingEvents(ids: List<String>) = synchronized(fastingEvents) {
+        ids.forEach {
+            fastingEvents.remove(it)
+            acknowledged.add(it)
+        }
+        while (acknowledged.size > MAX_FASTING_EVENTS) acknowledged.remove(acknowledged.first())
     }
 
     private fun sendFastingEvents(packageName: String) {
