@@ -29,6 +29,7 @@ import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
 import tech.mmarca.openlink.OpenLinkRecordingMode
 import tech.mmarca.openlink.OpenLinkRecordingPhase
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
@@ -317,6 +318,14 @@ class OpenLinkHost(
             gatedValue(OpenLink.CAPABILITY_ECG, emptyList()) {
                 OpenLinkEcgRecording.page(capabilities.ecgRecordings(sinceMillis), sinceMillis)
             }
+
+        override fun setRecordingProgress(progress: OpenLinkRecordingProgress?) = gated(OpenLink.CAPABILITY_RECORDING) { caller ->
+            progress ?: return@gated
+            // Version 6 only, and only for a session that is the caller's: no other app's workout is shown.
+            if (core.versionOf(caller.packageName) < OpenLink.PROGRESS_VERSION) return@gated
+            if (sessions.owner(OpenLink.CAPABILITY_RECORDING, progress.sessionId) != caller.packageName) return@gated
+            runCatching { capabilities.recordingProgress(caller, progress) }.onFailure { Log.w(TAG, "the host app did not take a recording's progress", it) }
+        }
 
         override fun getObservationKeys(): List<OpenLinkObservationKey> =
             gatedValue(OpenLink.CAPABILITY_OBSERVATIONS, emptyList()) { offeredObservationKeys() }

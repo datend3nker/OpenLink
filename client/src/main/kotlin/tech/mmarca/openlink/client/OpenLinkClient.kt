@@ -34,6 +34,7 @@ import tech.mmarca.openlink.OpenLinkLiveSubscription
 import tech.mmarca.openlink.OpenLinkObservation
 import tech.mmarca.openlink.OpenLinkObservationKey
 import tech.mmarca.openlink.OpenLinkProfile
+import tech.mmarca.openlink.OpenLinkRecordingProgress
 import tech.mmarca.openlink.OpenLinkRecordingRequest
 import tech.mmarca.openlink.OpenLinkLiveMetrics
 import tech.mmarca.openlink.OpenLinkRecordingState
@@ -234,6 +235,9 @@ class OpenLinkClient(
     fun stopRecording(sessionId: String) = call { core.stopRecording(sessionId) }
     fun pauseRecording(sessionId: String) = call { core.pauseRecording(sessionId) }
     fun resumeRecording(sessionId: String) = call { core.resumeRecording(sessionId) }
+
+    /** Where one of the app's `STREAM` recordings stands (version 6), for the host to show on its wearable; see [OpenLinkClientCore.setRecordingProgress]. */
+    fun setRecordingProgress(progress: OpenLinkRecordingProgress) = call { core.setRecordingProgress(progress) }
 
     /** A lap (or the next plan step) of a recorded workout; only if the device offered LAP. See [OpenLinkClientCore.lapRecording]. */
     fun lapRecording(sessionId: String) = call { core.lapRecording(sessionId) }
